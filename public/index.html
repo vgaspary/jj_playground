@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>jj playground — Learn Jujutsu through Story</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("jj_playground_theme_v1");
+        document.documentElement.dataset.theme = saved === "light" ? "light" : "dark";
+      } catch (_) {
+        document.documentElement.dataset.theme = "dark";
+      }
+    })();
+  </script>
+</head>
+<body>
+  <div id="app"></div>
+  <script src="app.js"></script>
+  <script>
+    (function () {
+      var PROGRESS_KEY = "jj_playground_completed_v2";
+      var THEME_KEY = "jj_playground_theme_v1";
+      var completed = [];
+      var theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+
+      try {
+        var raw = localStorage.getItem(PROGRESS_KEY);
+        if (raw) completed = JSON.parse(raw);
+      } catch (_) {}
+
+      var app = Elm.Main.init({
+        node: document.getElementById("app"),
+        flags: {
+          completedChapters: Array.isArray(completed) ? completed : [],
+          theme: theme
+        }
+      });
+
+      app.ports.scrollToBottom.subscribe(function (id) {
+        requestAnimationFrame(function () {
+          var el = document.getElementById(id);
+          if (el) el.scrollTop = el.scrollHeight;
+        });
+      });
+
+      app.ports.scrollIntoView.subscribe(function (id) {
+        requestAnimationFrame(function () {
+          var el = document.getElementById(id);
+          if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+        });
+      });
+
+      app.ports.focusElement.subscribe(function (id) {
+        requestAnimationFrame(function () {
+          var el = document.getElementById(id);
+          if (el) {
+            el.focus();
+            if (el.dataset && el.dataset.cursorStart === "true" && typeof el.setSelectionRange === "function") {
+              el.setSelectionRange(0, 0);
+            }
+          }
+        });
+      });
+
+      window.addEventListener("keydown", function (e) {
+        if ((e.ctrlKey || e.metaKey) && (e.key === "s" || e.key === "S")) {
+          e.preventDefault();
+        }
+      });
+
+      app.ports.copyToClipboard.subscribe(function (text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).catch(function () {});
+        }
+      });
+
+      app.ports.saveProgress.subscribe(function (list) {
+        try {
+          localStorage.setItem(PROGRESS_KEY, JSON.stringify(list));
+        } catch (_) {}
+      });
+
+      app.ports.saveTheme.subscribe(function (nextTheme) {
+        var normalized = nextTheme === "light" ? "light" : "dark";
+        document.documentElement.dataset.theme = normalized;
+        try {
+          localStorage.setItem(THEME_KEY, normalized);
+        } catch (_) {}
+      });
+    })();
+  </script>
+</body>
+</html>

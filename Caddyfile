@@ -1,0 +1,19 @@
+# Replace jj-playground.example.com with your actual domain pointing at your Linode IP.
+jj-playground.example.com {
+	root * /srv/jj-playground
+	encode zstd gzip
+
+	# Cache static assets gently; app.js can be given immutable headers if fingerprinted.
+	@static path *.css *.js *.svg *.png *.woff2
+	header @static Cache-Control "public, max-age=3600"
+
+	# Security headers
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+
+	try_files {path} /index.html
+	file_server
+}

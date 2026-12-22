@@ -1,0 +1,105 @@
+module Lessons.Types exposing
+    ( Act(..)
+    , Chapter
+    , RosettaEntry
+    , SandboxPreset
+    , StepContext
+    , StoryStep
+    , actDescription
+    , actLabel
+    , allActs
+    )
+
+import Engine.Shell exposing (RepoState)
+
+
+type Act
+    = Act1MentalModel
+    | Act2Rewriting
+    | Act3Superpowers
+    | Act4Adoption
+
+
+allActs : List Act
+allActs =
+    [ Act1MentalModel, Act2Rewriting, Act3Superpowers, Act4Adoption ]
+
+
+actLabel : Act -> String
+actLabel act =
+    case act of
+        Act1MentalModel ->
+            "Act I · Mental Model"
+
+        Act2Rewriting ->
+            "Act II · Rewriting History"
+
+        Act3Superpowers ->
+            "Act III · jj Superpowers"
+
+        Act4Adoption ->
+            "Act IV · Adopting jj"
+
+
+actDescription : Act -> String
+actDescription act =
+    case act of
+        Act1MentalModel ->
+            "No staging area, effortless interruptions, and direct editing of any commit."
+
+        Act2Rewriting ->
+            "Split, pluck, rebase, and absorb PR feedback without rebase anxiety."
+
+        Act3Superpowers ->
+            "First-class conflicts, megamerges, atomic undo, and revset queries."
+
+        Act4Adoption ->
+            "Zero-risk colocated repos, bookmarks, and syncing with Git teammates."
+
+
+type alias StepContext =
+    { repo : RepoState
+    , ranCommands : List String
+    }
+
+
+type alias StoryStep =
+    { id : String
+    , title : String
+    , instruction : String
+    , exampleCmd : RepoState -> String
+    , check : StepContext -> Bool
+    }
+
+
+type alias Chapter =
+    { id : String
+    , number : Int
+    , act : Act
+    , title : String
+    , subtitle : String
+    , story : String
+    , gitAside : String
+    , initialFile : String
+    , setup : () -> RepoState
+    , steps : List StoryStep
+    , recapNote : String
+    }
+
+
+type alias SandboxPreset =
+    { id : String
+    , title : String
+    , modeLabel : String
+    , description : String
+    , initialFile : String
+    , setup : () -> RepoState
+    }
+
+
+type alias RosettaEntry =
+    { category : String
+    , gitCmd : String
+    , jjCmd : String
+    , note : String
+    }

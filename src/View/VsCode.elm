@@ -1,0 +1,879 @@
+module View.VsCode exposing
+    ( ansiClass
+    , promptForState
+    , viewVsCodeWindow
+    )
+
+import Dict
+import Engine.Git as Git
+import Engine.Jj as Jj
+import Engine.Merge as Merge
+import Engine.Shell exposing (RepoState(..), currentFileTree, repoModeOf)
+import Engine.Types exposing (AnsiColor(..), AnsiSpan, FileState(..), fileToDisplayText, hasConflicts)
+import Html exposing (Html, button, div, footer, header, input, span, text, textarea)
+import Html.Attributes as Attr
+import Html.Events as Evt
+import Json.Decode as Decode
+import Set
+import View.Graph as Graph
+import View.Types exposing (CenterTab(..), DescribeBuffer, Msg(..), TermEntry)
+
+
+promptForState : RepoState -> String
+promptForState state =
+    case state of
+        InGit git ->
+            "git (" ++ Git.headLabel git ++ ") $"
+
+        InJj _ ->
+            "dev@jj:~/pulse-api$"
+
+        InColocated col ->
+            case col.jj of
+                Just _ ->
+                    "dev@jj+git:~/pulse-api$"
+
+                Nothing ->
+                    "git (" ++ Git.headLabel col.git ++ ") $"
+
+
+viewVsCodeWindow :
+    { repoState : RepoState
+    , activeFile : String
+    , editorDraft : String
+    , editorDirty : Bool
+    , describeBuffer : Maybe DescribeBuffer
+    , selectedCommit : Maybe String
+    , centerTab : CenterTab
+    , termEntries : List TermEntry
+    , termInput : String
+    , completionHints : List String
+    , statusRight : String
+    , isSandbox : Bool
+    }
+    -> Html Msg
+viewVsCodeWindow cfg =
+    let
+        tree =
+            currentFileTree cfg.repoState
+
+        fileList =
+            Dict.keys tree |> List.sort
+
+        modifiedFiles =
+            modifiedFileSet cfg.repoState
+
+        conflictFiles =
+            Dict.toList tree
+                |> List.filterMap
+                    (\( p, st ) ->
+                        if hasConflicts st then
+                            Just p
+
+                        else
+                            Nothing
+                    )
+                |> Set.fromList
+
+        wcBadge =
+            case cfg.repoState of
+                InGit git ->
+                    "HEAD " ++ String.left 7 (Git.headCommitId git)
+
+                InJj jj ->
+                    let
+                        cid =
+                            Jj.workingCopyCommit jj |> Maybe.map (.commitId >> String.left 6) |> Maybe.withDefault ""
+                    in
+                    "@ " ++ String.left 4 jj.workingCopyId ++ " " ++ cid
+
+                InColocated col ->
+                    case col.jj of
+                        Just jj ->
+                            let
+                                cid =
+                                    Jj.workingCopyCommit jj |> Maybe.map (.commitId >> String.left 6) |> Maybe.withDefault ""
+                            in
+                            "@ " ++ String.left 4 jj.workingCopyId ++ " " ++ cid ++ " (colocated)"
+
+                        Nothing ->
+                            "HEAD " ++ String.left 7 (Git.headCommitId col.git)
+
+        modCount =
+            Set.size (Set.union modifiedFiles conflictFiles)
+
+        modLabel =
+            if not (Set.isEmpty conflictFiles) then
+                String.fromInt (Set.size conflictFiles) ++ " conflict"
+
+            else if modCount > 0 then
+                String.fromInt modCount ++ " modified"
+
+            else
+                "clean"
+
+        showOpLogTab =
+            case cfg.repoState of
+                InGit _ ->
+                    False
+
+                InJj _ ->
+                    True
+
+                InColocated col ->
+                    col.jj /= Nothing
+    in
+    Html.section [ Attr.class "vscode-float", Attr.attribute "aria-label" "VS Code workbench" ]
+        [ header [ Attr.class "vsc-titlebar" ]
+            [ span [ Attr.class "vsc-title-text" ] [ text "pulse-api — Visual Studio Code" ]
+            , if cfg.isSandbox then
+                button [ Attr.class "vsc-title-action", Evt.onClick ExitSandbox ] [ text "← chapters" ]
+
+              else
+                text ""
+            ]
+        , div [ Attr.class "vsc-body" ]
+            [ Html.aside [ Attr.class "vsc-sidebar" ]
+                [ div [ Attr.class "vsc-sb-head" ] [ text "Explorer" ]
+                , div [ Attr.class "vsc-folder-row" ] [ text "▾ PULSE-API" ]
+                , div [ Attr.class "vsc-file-list" ]
+                    (List.map
+                        (\path ->
+                            let
+                                isActive =
+                                    cfg.describeBuffer == Nothing && cfg.selectedCommit == Nothing && path == cfg.activeFile
+
+                                isMod =
+                                    Set.member path modifiedFiles
+
+                                isConf =
+                                    Set.member path conflictFiles
+                            in
+                            button
+                                [ Attr.class
+                                    ("vsc-file-btn"
+                                        ++ (if isActive then " active" else "")
+                                        ++ (if isConf then " conflicted" else if isMod then " modified" else "")
+                                    )
+                                , Evt.onClick (SelectFile path)
+                                ]
+                                [ span [ Attr.class "fname" ] [ text path ]
+                                , if isConf then
+                                    span [ Attr.class "f-badge f-conflict" ] [ text "C" ]
+
+                                  else if isMod then
+                                    span [ Attr.class "f-badge f-mod" ] [ text "M" ]
+
+                                  else
+                                    text ""
+                                ]
+                        )
+                        fileList
+                    )
+                , viewSidebarLog cfg.repoState cfg.selectedCommit
+                ]
+            , div [ Attr.class "vsc-center" ]
+                [ viewEditorArea cfg modifiedFiles conflictFiles
+                , div [ Attr.class "vsc-panel" ]
+                    [ div [ Attr.class "vsc-panel-tabs" ]
+                        [ button
+                            [ Attr.class ("vsc-ptab" ++ (if cfg.centerTab == TabTerminal then " active" else ""))
+                            , Evt.onClick (SelectCenterTab TabTerminal)
+                            ]
+                            [ text "Terminal" ]
+                        , button
+                            [ Attr.class ("vsc-ptab" ++ (if cfg.centerTab == TabGraph then " active" else ""))
+                            , Evt.onClick (SelectCenterTab TabGraph)
+                            ]
+                            [ text "Graph" ]
+                        , if showOpLogTab then
+                            button
+                                [ Attr.class ("vsc-ptab" ++ (if cfg.centerTab == TabOpLog then " active" else ""))
+                                , Evt.onClick (SelectCenterTab TabOpLog)
+                                ]
+                                [ text "Op log" ]
+
+                          else
+                            text ""
+                        , span [ Attr.class "vsc-panel-hint" ] [ text "Ctrl+L clear · ↑/↓ history · Tab complete" ]
+                        ]
+                    , case cfg.centerTab of
+                        TabTerminal ->
+                            viewInlineTerminal cfg
+
+                        TabGraph ->
+                            div [ Attr.class "vsc-panel-graph" ]
+                                [ Graph.viewGraphCanvas cfg.repoState cfg.selectedCommit ]
+
+                        TabOpLog ->
+                            viewOpLogPanel cfg.repoState
+                    ]
+                ]
+            ]
+        , footer [ Attr.class "vsc-statusbar mono" ]
+            [ div [ Attr.class "sb-group" ]
+                [ span [] [ text wcBadge ]
+                , span [] [ text modLabel ]
+                ]
+            , div [ Attr.class "sb-group" ]
+                [ span [] [ text cfg.statusRight ] ]
+            ]
+        ]
+
+
+modifiedFileSet : RepoState -> Set.Set String
+modifiedFileSet state =
+    case state of
+        InGit git ->
+            Set.fromList (Git.dirtyFiles git ++ Git.stagedFiles git)
+
+        InJj jj ->
+            Jj.workingCopyCommit jj
+                |> Maybe.map (\wc -> Set.fromList (Jj.filesChangedInCommit wc jj))
+                |> Maybe.withDefault Set.empty
+
+        InColocated col ->
+            case col.jj of
+                Just jj ->
+                    Jj.workingCopyCommit jj
+                        |> Maybe.map (\wc -> Set.fromList (Jj.filesChangedInCommit wc jj))
+                        |> Maybe.withDefault Set.empty
+
+                Nothing ->
+                    Set.fromList (Git.dirtyFiles col.git ++ Git.stagedFiles col.git)
+
+
+viewSidebarLog : RepoState -> Maybe String -> Html Msg
+viewSidebarLog state selectedCommit =
+    case state of
+        InJj jj ->
+            renderJjSidebarLog jj selectedCommit
+
+        InColocated col ->
+            case col.jj of
+                Just jj ->
+                    renderJjSidebarLog jj selectedCommit
+
+                Nothing ->
+                    div [ Attr.class "vsc-sb-log-wrap" ]
+                        [ div [ Attr.class "vsc-sb-head" ] [ text "git log" ]
+                        , div [ Attr.class "vsc-sb-log mono" ]
+                            (Git.topoSortNewestFirst col.git
+                                |> List.map
+                                    (\c ->
+                                        button
+                                            [ Attr.class ("vsc-log-row" ++ (if selectedCommit == Just c.id then " selected" else ""))
+                                            , Evt.onClick (SelectCommit c.id)
+                                            ]
+                                            [ div []
+                                                [ span [ Attr.class "ansi-yellow" ] [ text c.id ]
+                                                , text (" " ++ c.message)
+                                                ]
+                                            ]
+                                    )
+                            )
+                        ]
+
+        InGit git ->
+            div [ Attr.class "vsc-sb-log-wrap" ]
+                [ div [ Attr.class "vsc-sb-head" ] [ text "git log" ]
+                , div [ Attr.class "vsc-sb-log mono" ]
+                    (Git.topoSortNewestFirst git
+                        |> List.map
+                            (\c ->
+                                button
+                                    [ Attr.class ("vsc-log-row" ++ (if selectedCommit == Just c.id then " selected" else ""))
+                                    , Evt.onClick (SelectCommit c.id)
+                                    ]
+                                    [ div []
+                                        [ span [ Attr.class "ansi-yellow" ] [ text c.id ]
+                                        , text (" " ++ c.message)
+                                        ]
+                                    ]
+                            )
+                    )
+                ]
+
+
+renderJjSidebarLog : Jj.JjRepo -> Maybe String -> Html Msg
+renderJjSidebarLog jj selectedCommit =
+    div [ Attr.class "vsc-sb-log-wrap" ]
+        [ div [ Attr.class "vsc-sb-head" ] [ text "jj log" ]
+        , div [ Attr.class "vsc-sb-log mono" ]
+            (Jj.formatLogEntries jj
+                |> List.map
+                    (\entry ->
+                        button
+                            [ Attr.class ("vsc-log-row" ++ (if selectedCommit == Just entry.changeId then " selected" else ""))
+                            , Evt.onClick (SelectCommit entry.changeId)
+                            ]
+                            (List.map
+                                (\line ->
+                                    div [] (List.map renderSpan line)
+                                )
+                                entry.lines
+                            )
+                    )
+            )
+        ]
+
+
+viewEditorArea :
+    { a
+        | repoState : RepoState
+        , activeFile : String
+        , editorDraft : String
+        , editorDirty : Bool
+        , describeBuffer : Maybe DescribeBuffer
+        , selectedCommit : Maybe String
+    }
+    -> Set.Set String
+    -> Set.Set String
+    -> Html Msg
+viewEditorArea cfg modifiedFiles conflictFiles =
+    case cfg.describeBuffer of
+        Just buf ->
+            viewDescribeBufferEditor buf
+
+        Nothing ->
+            case cfg.selectedCommit of
+                Just cid ->
+                    viewCommitDiffEditor cfg.repoState cid
+
+                Nothing ->
+                    let
+                        isMod =
+                            Set.member cfg.activeFile modifiedFiles
+
+                        isConf =
+                            Set.member cfg.activeFile conflictFiles
+
+                        hasMarkers =
+                            Merge.hasConflictMarkers cfg.editorDraft
+
+                        parentContent =
+                            parentFileText cfg.activeFile cfg.repoState
+
+                        parentLines =
+                            String.lines parentContent
+
+                        draftLines =
+                            String.lines cfg.editorDraft
+
+                        fileLang =
+                            if String.endsWith ".json" cfg.activeFile then
+                                "UTF-8 · JSON"
+
+                            else if String.endsWith ".ts" cfg.activeFile then
+                                "UTF-8 · TypeScript"
+
+                            else if String.endsWith ".md" cfg.activeFile then
+                                "UTF-8 · Markdown"
+
+                            else
+                                "UTF-8 · Text"
+                    in
+                    div [ Attr.class "vsc-editor-area" ]
+                        [ div [ Attr.class "vsc-tab-bar" ]
+                            [ div [ Attr.class "vsc-tab active" ]
+                                [ span [] [ text cfg.activeFile ]
+                                , if isConf then
+                                    span [ Attr.class "vsc-tab-dot is-conflict", Attr.title "Unresolved conflict" ] []
+
+                                  else if cfg.editorDirty then
+                                    span [ Attr.class "vsc-tab-dot is-unsaved", Attr.title "Unsaved changes (Ctrl+S)" ] []
+
+                                  else if isMod then
+                                    span [ Attr.class "vsc-tab-dot", Attr.title "Modified in working copy" ] []
+
+                                  else
+                                    text ""
+                                ]
+                            , div [ Attr.class "vsc-tab-actions" ]
+                                [ if isConf || hasMarkers then
+                                    button [ Attr.class "vsc-mini-btn btn-warn", Evt.onClick ResolveConflictClean ]
+                                        [ text "Strip markers" ]
+
+                                  else
+                                    text ""
+                                , if cfg.editorDirty then
+                                    span [ Attr.class "vsc-tab-hint mono" ] [ text "Ctrl+S to save" ]
+
+                                  else
+                                    text ""
+                                , span [ Attr.class "vsc-tab-meta mono" ] [ text fileLang ]
+                                ]
+                            ]
+                        , viewEditableCodeBody
+                            { filename = cfg.activeFile
+                            , text = cfg.editorDraft
+                            , lines = draftLines
+                            , parentLines = parentLines
+                            , isMod = isMod || cfg.editorDirty
+                            , cursorStart = False
+                            }
+                        ]
+
+
+viewDescribeBufferEditor : DescribeBuffer -> Html Msg
+viewDescribeBufferEditor buf =
+    div [ Attr.class "vsc-editor-area" ]
+        [ div [ Attr.class "vsc-tab-bar" ]
+            [ div [ Attr.class "vsc-tab active" ]
+                [ span [ Attr.class "mono" ] [ text buf.filename ]
+                , span [ Attr.class "vsc-tab-tmp-badge mono" ] [ text "TMP" ]
+                , button
+                    [ Attr.class "vsc-tab-close"
+                    , Attr.title "Cancel (Esc)"
+                    , Evt.onClick CancelDescribeBuffer
+                    ]
+                    [ text "×" ]
+                ]
+            , div [ Attr.class "vsc-tab-actions" ]
+                [ span [ Attr.class "vsc-tab-hint mono" ] [ text "Ctrl+S to apply · Esc to cancel" ] ]
+            ]
+        , viewEditableCodeBody
+            { filename = buf.filename
+            , text = buf.draft
+            , lines = String.lines buf.draft
+            , parentLines = []
+            , isMod = False
+            , cursorStart = True
+            }
+        ]
+
+
+viewEditableCodeBody :
+    { filename : String
+    , text : String
+    , lines : List String
+    , parentLines : List String
+    , isMod : Bool
+    , cursorStart : Bool
+    }
+    -> Html Msg
+viewEditableCodeBody cfg =
+    let
+        gutterItems =
+            cfg.lines
+                |> List.indexedMap
+                    (\idx line ->
+                        let
+                            oldLine =
+                                List.drop idx cfg.parentLines |> List.head |> Maybe.withDefault ""
+
+                            isChanged =
+                                cfg.isMod && line /= oldLine
+
+                            isMarker =
+                                String.startsWith "<<<<<<< " line
+                                    || String.startsWith ">>>>>>> " line
+                                    || String.startsWith "%%%%%%% " line
+                                    || String.startsWith "+++++++ " line
+                                    || line == "======="
+                        in
+                        div
+                            [ Attr.class
+                                ("vsc-gutter-ln"
+                                    ++ (if isMarker then
+                                            " is-conflict-line"
+
+                                        else if isChanged then
+                                            " is-changed"
+
+                                        else
+                                            ""
+                                       )
+                                )
+                            ]
+                            [ text (String.fromInt (idx + 1)) ]
+                    )
+
+        underlayLines =
+            cfg.lines
+                |> List.indexedMap
+                    (\idx line ->
+                        let
+                            oldLine =
+                                List.drop idx cfg.parentLines |> List.head |> Maybe.withDefault ""
+
+                            isChanged =
+                                cfg.isMod && line /= oldLine
+
+                            isMarker =
+                                String.startsWith "<<<<<<< " line
+                                    || String.startsWith ">>>>>>> " line
+                                    || String.startsWith "%%%%%%% " line
+                                    || String.startsWith "+++++++ " line
+                                    || line == "======="
+                        in
+                        div
+                            [ Attr.class
+                                ("vsc-code-row"
+                                    ++ (if isMarker then
+                                            " is-conflict-line"
+
+                                        else if isChanged then
+                                            " is-changed"
+
+                                        else
+                                            ""
+                                       )
+                                )
+                            ]
+                            (if line == "" then
+                                [ text "\u{00A0}" ]
+
+                             else
+                                highlightLine cfg.filename line
+                            )
+                    )
+
+        cursorStartAttr =
+            if cfg.cursorStart then
+                [ Attr.attribute "data-cursor-start" "true" ]
+
+            else
+                []
+    in
+    div [ Attr.class "vsc-editor-scroll" ]
+        [ div [ Attr.class "vsc-editor-grid mono" ]
+            [ div [ Attr.class "vsc-gutter" ] gutterItems
+            , div [ Attr.class "vsc-code-stage" ]
+                [ div [ Attr.class "vsc-code-underlay", Attr.attribute "aria-hidden" "true" ] underlayLines
+                , textarea
+                    ([ Attr.id "code-editor-textarea"
+                     , Attr.class "vsc-code-textarea mono"
+                     , Attr.value cfg.text
+                     , Attr.spellcheck False
+                     , Attr.attribute "wrap" "off"
+                     , Attr.attribute "autocapitalize" "off"
+                     , Attr.attribute "autocomplete" "off"
+                     , Attr.attribute "autocorrect" "off"
+                     , Evt.onInput EditorContentChanged
+                     ]
+                        ++ cursorStartAttr
+                    )
+                    []
+                ]
+            ]
+        ]
+
+
+viewCommitDiffEditor : RepoState -> String -> Html Msg
+viewCommitDiffEditor repoState cid =
+    let
+        ( label, lines ) =
+            case repoState of
+                InGit git ->
+                    ( "diff: " ++ cid, Git.commitDiffLines cid git )
+
+                InJj jj ->
+                    ( "diff: " ++ String.left 6 cid, Jj.commitDiffLines cid jj )
+
+                InColocated col ->
+                    case col.jj of
+                        Just jj ->
+                            ( "diff: " ++ String.left 6 cid, Jj.commitDiffLines cid jj )
+
+                        Nothing ->
+                            ( "diff: " ++ cid, Git.commitDiffLines cid col.git )
+    in
+    div [ Attr.class "vsc-editor-area" ]
+        [ div [ Attr.class "vsc-tab-bar" ]
+            [ div [ Attr.class "vsc-tab active" ]
+                [ span [ Attr.class "mono" ] [ text label ]
+                , button [ Attr.class "vsc-tab-close", Evt.onClick CloseCommitDiff ] [ text "×" ]
+                ]
+            , div [ Attr.class "vsc-tab-actions" ]
+                [ span [ Attr.class "vsc-tab-meta mono" ] [ text "read-only diff" ] ]
+            ]
+        , div [ Attr.class "vsc-diff-view mono" ]
+            (if List.isEmpty lines then
+                [ div [ Attr.class "ansi-dim" ] [ text "(empty commit — no file changes)" ] ]
+
+             else
+                List.map (\spans -> div [ Attr.class "vsc-diff-line" ] (List.map renderSpan spans)) lines
+            )
+        ]
+
+
+parentFileText : String -> RepoState -> String
+parentFileText path repoState =
+    case repoState of
+        InGit git ->
+            Dict.get path git.index |> Maybe.withDefault ""
+
+        InJj jj ->
+            Jj.workingCopyCommit jj
+                |> Maybe.map (\wc -> Jj.parentTreeOf wc jj)
+                |> Maybe.andThen (Dict.get path)
+                |> Maybe.map (fileToDisplayText (repoModeOf repoState))
+                |> Maybe.withDefault ""
+
+        InColocated col ->
+            case col.jj of
+                Just jj ->
+                    Jj.workingCopyCommit jj
+                        |> Maybe.map (\wc -> Jj.parentTreeOf wc jj)
+                        |> Maybe.andThen (Dict.get path)
+                        |> Maybe.map (fileToDisplayText (repoModeOf repoState))
+                        |> Maybe.withDefault ""
+
+                Nothing ->
+                    Dict.get path col.git.index |> Maybe.withDefault ""
+
+
+viewInlineTerminal :
+    { a
+        | repoState : RepoState
+        , termEntries : List TermEntry
+        , termInput : String
+        , completionHints : List String
+    }
+    -> Html Msg
+viewInlineTerminal cfg =
+    let
+        promptHtml =
+            renderStyledPrompt cfg.repoState
+
+        keyDecoder =
+            Decode.map3
+                (\code ctrl shift ->
+                    ( TerminalKeyDown code ctrl shift
+                    , code == 9 || code == 13 || code == 38 || code == 40 || (ctrl && code == 76)
+                    )
+                )
+                (Decode.field "keyCode" Decode.int)
+                (Decode.field "ctrlKey" Decode.bool)
+                (Decode.field "shiftKey" Decode.bool)
+    in
+    div [ Attr.class "vsc-term-canvas mono", Attr.id "terminal-output", Evt.onClick FocusTerminal ]
+        (List.map (viewTermEntry cfg.repoState) cfg.termEntries
+            ++ (if List.isEmpty cfg.completionHints then
+                    []
+
+                else
+                    [ div [ Attr.class "t-completions" ]
+                        (List.map (\h -> span [] [ text h ]) cfg.completionHints)
+                    ]
+               )
+            ++ [ div [ Attr.class "t-live-row" ]
+                    [ span [ Attr.class "t-prompt" ] promptHtml
+                    , input
+                        [ Attr.id "terminal-input"
+                        , Attr.class "t-live-input mono"
+                        , Attr.type_ "text"
+                        , Attr.value cfg.termInput
+                        , Attr.autocomplete False
+                        , Attr.spellcheck False
+                        , Evt.onInput TerminalInputChanged
+                        , Evt.preventDefaultOn "keydown" keyDecoder
+                        ]
+                        []
+                    ]
+               ]
+        )
+
+
+viewTermEntry : RepoState -> TermEntry -> Html Msg
+viewTermEntry _ entry =
+    div [ Attr.class "t-entry" ]
+        ([ case ( entry.prompt, entry.command ) of
+            ( Just p, Just cmd ) ->
+                div []
+                    [ span [ Attr.class "t-echo-prompt" ] [ text (p ++ " ") ]
+                    , span [ Attr.class "t-echo-cmd" ] [ text cmd ]
+                    ]
+
+            _ ->
+                text ""
+         ]
+            ++ List.map
+                (\line ->
+                    div []
+                        (if List.isEmpty line then
+                            [ text "\u{00A0}" ]
+
+                         else
+                            List.map renderSpan line
+                        )
+                )
+                entry.lines
+        )
+
+
+renderStyledPrompt : RepoState -> List (Html Msg)
+renderStyledPrompt state =
+    case state of
+        InGit git ->
+            [ span [ Attr.class "p-git" ] [ text ("git (" ++ Git.headLabel git ++ ") $") ] ]
+
+        InJj _ ->
+            [ span [ Attr.class "p-user" ] [ text "dev@jj" ]
+            , text ":"
+            , span [ Attr.class "p-path" ] [ text "~/pulse-api" ]
+            , text "$"
+            ]
+
+        InColocated col ->
+            case col.jj of
+                Just _ ->
+                    [ span [ Attr.class "p-user" ] [ text "dev@jj+git" ]
+                    , text ":"
+                    , span [ Attr.class "p-path" ] [ text "~/pulse-api" ]
+                    , text "$"
+                    ]
+
+                Nothing ->
+                    [ span [ Attr.class "p-git" ] [ text ("git (" ++ Git.headLabel col.git ++ ") $") ] ]
+
+
+viewOpLogPanel : RepoState -> Html Msg
+viewOpLogPanel state =
+    let
+        ops =
+            case state of
+                InJj jj ->
+                    Just ( jj.opLog, jj.undoCursor )
+
+                InColocated col ->
+                    col.jj |> Maybe.map (\jj -> ( jj.opLog, jj.undoCursor ))
+
+                InGit _ ->
+                    Nothing
+    in
+    case ops of
+        Nothing ->
+            div [ Attr.class "vsc-oplog mono ansi-dim" ] [ text "Op log available in jj mode." ]
+
+        Just ( list, cursor ) ->
+            let
+                activeIdx =
+                    Maybe.withDefault 0 cursor
+            in
+            div [ Attr.class "vsc-oplog mono" ]
+                (List.indexedMap
+                    (\idx entry ->
+                        div [ Attr.class ("vsc-op-row" ++ (if idx == activeIdx then " is-cur" else "")) ]
+                            [ span [ Attr.class "jj-bgreen" ] [ text (if idx == activeIdx then "@" else "○") ]
+                            , span [ Attr.class "jj-bblue" ] [ text (" " ++ String.left 8 entry.opId) ]
+                            , span [ Attr.class "vsc-op-desc" ] [ text ("  " ++ entry.description) ]
+                            , button
+                                [ Attr.class "vsc-mini-btn"
+                                , Evt.onClick (RestoreOp (String.left 8 entry.opId))
+                                ]
+                                [ text "restore" ]
+                            ]
+                    )
+                    list
+                )
+
+
+highlightLine : String -> String -> List (Html Msg)
+highlightLine file line =
+    if String.endsWith ".jjdescription" file then
+        if String.startsWith "JJ:" line then
+            [ span [ Attr.class "s-comment" ] [ text line ] ]
+
+        else
+            [ text line ]
+
+    else if String.endsWith ".json" file then
+        case String.split ":" line of
+            [ k, v ] ->
+                if String.contains "\"" k then
+                    [ span [ Attr.class "s-key" ] [ text k ]
+                    , text ":"
+                    , span
+                        [ Attr.class
+                            (if String.contains "\"" v then
+                                "s-str"
+
+                             else
+                                "s-num"
+                            )
+                        ]
+                        [ text v ]
+                    ]
+
+                else
+                    [ text line ]
+
+            _ ->
+                [ text line ]
+
+    else if String.endsWith ".md" file then
+        if String.startsWith "#" line then
+            [ span [ Attr.class "s-key" ] [ text line ] ]
+
+        else if String.startsWith "-" line then
+            [ span [ Attr.class "s-str" ] [ text line ] ]
+
+        else
+            [ text line ]
+
+    else
+        [ text line ]
+
+
+renderSpan : AnsiSpan -> Html Msg
+renderSpan sp =
+    span [ Attr.class (ansiClass sp.color sp.bold) ] [ text sp.text ]
+
+
+ansiClass : AnsiColor -> Bool -> String
+ansiClass color isBold =
+    let
+        c =
+            case color of
+                Default ->
+                    "ansi-default"
+
+                Dim ->
+                    "ansi-dim"
+
+                Bold ->
+                    "ansi-bold"
+
+                Red ->
+                    "ansi-red"
+
+                Green ->
+                    "ansi-green"
+
+                Yellow ->
+                    "ansi-yellow"
+
+                Blue ->
+                    "ansi-blue"
+
+                Magenta ->
+                    "ansi-magenta"
+
+                Cyan ->
+                    "ansi-cyan"
+
+                BrightBlue ->
+                    "ansi-bblue"
+
+                BrightCyan ->
+                    "ansi-bcyan"
+
+                BrightMagenta ->
+                    "ansi-bmagenta"
+
+                BrightGreen ->
+                    "ansi-bgreen"
+
+                BrightYellow ->
+                    "ansi-byellow"
+
+                BrightRed ->
+                    "ansi-bred"
+    in
+    if isBold then
+        c ++ " ansi-bold"
+
+    else
+        c

@@ -165,7 +165,7 @@ fallbackChapter =
     , subtitle = ""
     , story = ""
     , gitAside = ""
-    , initialFile = "config.json"
+    , initialFile = "src/config.rs"
     , setup = \_ -> InGit (Toy.mkGitRepo { commits = [], branches = [], remoteBranches = [], remoteCommits = [], head = Git.Detached "" })
     , steps = []
     , recapNote = ""

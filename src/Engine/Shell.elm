@@ -340,25 +340,56 @@ parseEchoRedirect line =
         let
             body =
                 String.dropLeft 5 line
+
+            findRedirect idx quote chars =
+                case chars of
+                    [] ->
+                        Nothing
+
+                    '\\' :: _ :: rest ->
+                        findRedirect (idx + 2) quote rest
+
+                    c :: rest ->
+                        case quote of
+                            Just q ->
+                                if c == q then
+                                    findRedirect (idx + 1) Nothing rest
+
+                                else
+                                    findRedirect (idx + 1) quote rest
+
+                            Nothing ->
+                                if c == '\'' || c == '"' then
+                                    findRedirect (idx + 1) (Just c) rest
+
+                                else if c == '>' then
+                                    case rest of
+                                        '>' :: _ ->
+                                            Just ( "append", idx, 2 )
+
+                                        _ ->
+                                            Just ( "write", idx, 1 )
+
+                                else
+                                    findRedirect (idx + 1) Nothing rest
         in
-        if String.contains ">>" body then
-            case String.split ">>" body of
-                [ lhs, rhs ] ->
-                    Just ( "append", stripQuotes (String.trim lhs), String.trim rhs )
+        case findRedirect 0 Nothing (String.toList body) of
+            Just ( mode, idx, opLen ) ->
+                let
+                    lhs =
+                        String.left idx body |> String.trim |> stripQuotes
 
-                _ ->
+                    rhs =
+                        String.dropLeft (idx + opLen) body |> String.trim
+                in
+                if rhs == "" then
                     Nothing
 
-        else if String.contains ">" body then
-            case String.split ">" body of
-                [ lhs, rhs ] ->
-                    Just ( "write", stripQuotes (String.trim lhs), String.trim rhs )
+                else
+                    Just ( mode, lhs, rhs )
 
-                _ ->
-                    Nothing
-
-        else
-            Nothing
+            Nothing ->
+                Nothing
 
     else
         Nothing

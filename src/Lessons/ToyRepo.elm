@@ -1,15 +1,16 @@
 module Lessons.ToyRepo exposing
-    ( apiBase
-    , authBase
+    ( authBase
     , baseFiles
+    , cargoTomlBase
     , configBase
+    , formatBase
+    , mainBase
     , mkGitCommit
     , mkGitRepo
     , mkJjCommit
     , mkJjRepo
     , readmeBase
     , replaceLine
-    , utilsBase
     )
 
 import Dict exposing (Dict)
@@ -19,74 +20,103 @@ import Engine.Jj as Jj exposing (JjCommit, JjRepo, UpstreamState)
 import Engine.Types exposing (FileState(..), FileTree)
 
 
+cargoTomlBase : String
+cargoTomlBase =
+    """[package]
+name = "pulse"
+version = "0.1.0"
+edition = "2021"
+
+[profile.release]
+lto = true"""
+
+
 readmeBase : String
 readmeBase =
-    """# pulse-api
+    """# pulse
 
-Tiny health & auth service used across the jj playground.
+Tiny Rust CLI for checking service health and tokens.
 
-## Endpoints
-- GET /health
-- POST /login
-- GET /metrics"""
+## Commands
+- pulse check
+- pulse metrics
+- pulse version"""
 
 
 configBase : String
 configBase =
-    """{
-  "service": "pulse-api",
-  "port": 3000,
-  "timeoutMs": 5000,
-  "logLevel": "info",
-  "rateLimit": 100
+    """pub struct Config {
+    pub service: &'static str,
+    pub port: u16,
+    pub timeout_ms: u64,
+    pub rate_limit: u32,
+}
+
+pub fn default_config() -> Config {
+    Config {
+        service: "pulse",
+        port: 3000,
+        timeout_ms: 5000,
+        rate_limit: 100,
+    }
 }"""
 
 
 authBase : String
 authBase =
-    """export function verifyToken(token: string): boolean {
-  if (!token) return false;
-  return token.startsWith("pls_");
+    """pub fn verify_token(token: &str) -> bool {
+    !token.is_empty() && token.starts_with("pls_")
 }
 
-export function getRole(token: string): string {
-  return verifyToken(token) ? "member" : "guest";
+pub fn get_role(token: &str) -> &'static str {
+    if verify_token(token) { "member" } else { "guest" }
 }"""
 
 
-apiBase : String
-apiBase =
-    """import { verifyToken } from "./auth";
+mainBase : String
+mainBase =
+    """mod auth;
+mod config;
+mod format;
 
-export function handleHealth(): string {
-  return "ok";
+pub fn handle_health() -> &'static str {
+    "ok"
 }
 
-export function handleMetrics(token: string): string {
-  if (!verifyToken(token)) return "401 unauthorized";
-  return "uptime=99.9%";
+pub fn handle_metrics(token: &str) -> &'static str {
+    if !auth::verify_token(token) {
+        return "401 unauthorized";
+    }
+    "uptime=99.9%"
+}
+
+fn main() {
+    let cfg = config::default_config();
+    println!("{}", format::log_line("info", handle_health()));
+    println!("listening on :{}", cfg.port);
 }"""
 
 
-utilsBase : String
-utilsBase =
-    """export function log(level: string, msg: string): string {
-  return `[${level}] ${msg}`;
+formatBase : String
+formatBase =
+    """pub fn log_line(level: &str, msg: &str) -> String {
+    format!("[{}] {}", level, msg)
 }
 
-export function formatMs(ms: number): string {
-  return `${ms}ms`;
+pub fn format_ms(ms: u64) -> String {
+    format!("{}ms", ms)
 }"""
 
 
 baseFiles : Dict String String
 baseFiles =
     Dict.fromList
-        [ ( "README.md", readmeBase )
-        , ( "config.json", configBase )
-        , ( "auth.ts", authBase )
-        , ( "api.ts", apiBase )
-        , ( "utils.ts", utilsBase )
+        [ ( "Cargo.toml", cargoTomlBase )
+        , ( "README.md", readmeBase )
+        , ( "src/auth.rs", authBase )
+        , ( "src/config.rs", configBase )
+        , ( "src/format.rs", formatBase )
+        , ( "src/main.rs", mainBase )
         ]
 
 
@@ -118,36 +148,41 @@ mkGitRepo cfg =
         commitDict =
             List.foldl (\c acc -> Dict.insert c.id c acc) Dict.empty cfg.commits
 
-        branchDict =
-            Dict.fromList cfg.branches
+        remoteCommitDict =
+            List.foldl (\c acc -> Dict.insert c.id c acc) Dict.empty cfg.remoteCommits
 
         headId =
             case cfg.head of
-                Attached b ->
-                    Dict.get b branchDict |> Maybe.withDefault ""
+                Git.Attached branch ->
+                    List.filter (\( b, _ ) -> b == branch) cfg.branches
+                        |> List.head
+                        |> Maybe.map Tuple.second
+                        |> Maybe.withDefault ""
 
-                Detached id ->
+                Git.Detached id ->
                     id
 
         headFiles =
             Dict.get headId commitDict
                 |> Maybe.map .files
                 |> Maybe.withDefault baseFiles
-
-        maxTs =
-            List.map .timestamp cfg.commits |> List.maximum |> Maybe.withDefault 1
     in
     { commits = commitDict
-    , branches = branchDict
+    , branches = Dict.fromList cfg.branches
     , remoteBranches = Dict.fromList cfg.remoteBranches
-    , remoteCommits = List.foldl (\c acc -> Dict.insert c.id c acc) Dict.empty cfg.remoteCommits
+    , remoteCommits = remoteCommitDict
     , head = cfg.head
     , index = headFiles
     , workingTree = Dict.map (\_ v -> Clean v) headFiles
     , stashes = []
+    , reflog =
+        if headId == "" then
+            []
+
+        else
+            [ { target = headId, action = "initial HEAD" } ]
     , rebaseState = Nothing
-    , reflog = [ { target = headId, action = "initial state" } ]
-    , stepCounter = maxTs + 1
+    , stepCounter = List.length cfg.commits + 1
     }
 
 
@@ -163,14 +198,10 @@ mkJjCommit :
 mkJjCommit cfg =
     let
         chgId =
-            if cfg.changeSeed == "root" then
-                "zzzzzzzz"
-
-            else
-                Hash.changeIdFromSeed cfg.changeSeed
+            Hash.changeIdFromSeed cfg.changeSeed
 
         cid =
-            Hash.commitIdFromSeed (cfg.changeSeed ++ ":" ++ String.fromInt cfg.timestamp)
+            Hash.commitIdFromSeed (cfg.changeSeed ++ ":" ++ cfg.description)
     in
     { changeId = chgId
     , commitId = cid
@@ -192,19 +223,15 @@ mkJjRepo :
     -> JjRepo
 mkJjRepo cfg =
     let
-        commitDict =
-            List.foldl (\c acc -> Dict.insert c.changeId c acc) Dict.empty cfg.commits
-
-        maxTs =
-            List.map .timestamp cfg.commits |> List.maximum |> Maybe.withDefault 1
+        base =
+            { commits = List.foldl (\c acc -> Dict.insert c.changeId c acc) Dict.empty cfg.commits
+            , workingCopyId = cfg.workingCopyId
+            , bookmarks = Dict.fromList cfg.bookmarks
+            , remoteBookmarks = Dict.fromList cfg.remoteBookmarks
+            , remoteUpstream = cfg.remoteUpstream
+            , opLog = []
+            , undoCursor = Nothing
+            , stepCounter = List.length cfg.commits + 1
+            }
     in
-    { commits = commitDict
-    , workingCopyId = cfg.workingCopyId
-    , bookmarks = Dict.fromList cfg.bookmarks
-    , remoteBookmarks = Dict.fromList cfg.remoteBookmarks
-    , remoteUpstream = cfg.remoteUpstream
-    , opLog = []
-    , undoCursor = Nothing
-    , stepCounter = maxTs + 1
-    }
-        |> Jj.recordOp "initial repository state"
+    Jj.recordOp "initial repo state" base

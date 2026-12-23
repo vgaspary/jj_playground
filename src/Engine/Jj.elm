@@ -2534,7 +2534,7 @@ cmdSplit args repo =
                     else if List.isEmpty fileArgs then
                         ( repo
                         , { output =
-                                [ [ ansi Cyan "Opening :builtin split editor in terminal (or pass files: 'jj split config.json -m \"...\"')." ] ]
+                                [ [ ansi Cyan "Opening :builtin split editor in terminal (or pass files: 'jj split src/config.rs -m \"...\"')." ] ]
                           , isError = False
                           , uiActions =
                                 [ OpenSplitTui

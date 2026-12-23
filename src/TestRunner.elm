@@ -164,10 +164,10 @@ revsetTests =
             Toy.mkJjCommit { changeSeed = "rs:0", parents = [], description = "root", files = Toy.baseFiles, immutable = True, timestamp = 1 }
 
         c1 =
-            Toy.mkJjCommit { changeSeed = "rs:1", parents = [ c0.changeId ], description = "feature api", files = Dict.insert "api.ts" (Toy.apiBase ++ "\n// api") Toy.baseFiles, immutable = False, timestamp = 2 }
+            Toy.mkJjCommit { changeSeed = "rs:1", parents = [ c0.changeId ], description = "feature api", files = Dict.insert "src/main.rs" (Toy.mainBase ++ "\n// api") Toy.baseFiles, immutable = False, timestamp = 2 }
 
         c2 =
-            Toy.mkJjCommit { changeSeed = "rs:2", parents = [ c1.changeId ], description = "", files = Dict.insert "api.ts" (Toy.apiBase ++ "\n// api") Toy.baseFiles, immutable = False, timestamp = 3 }
+            Toy.mkJjCommit { changeSeed = "rs:2", parents = [ c1.changeId ], description = "", files = Dict.insert "src/main.rs" (Toy.mainBase ++ "\n// api") Toy.baseFiles, immutable = False, timestamp = 3 }
 
         jj =
             Toy.mkJjRepo
@@ -196,8 +196,8 @@ revsetTests =
     , assert "Revset: description(feature) matches c1"
         (Jj.evalRevset "description(feature)" jj == Ok [ c1.changeId ])
         "Expected [c1]"
-    , assert "Revset: file(api.ts) matches c1 and root"
-        (Jj.evalRevset "file(api.ts)" jj == Ok [ c1.changeId, c0.changeId ])
+    , assert "Revset: file(src/main.rs) matches c1 and root"
+        (Jj.evalRevset "file(src/main.rs)" jj == Ok [ c1.changeId, c0.changeId ])
         "Expected [c1, c0]"
     ]
 
@@ -229,13 +229,13 @@ shellSedAndColorTests =
                 )
 
         ( s1, sedRes ) =
-            Shell.executeLine "sed -i 's/3000/8080/' config.json" s0
+            Shell.executeLine "sed -i 's/3000/8080/' src/config.rs" s0
 
         ( _, stRes ) =
             Shell.executeLine "jj st" s1
 
         sedUpdated =
-            case Shell.currentFileTree s1 |> Dict.get "config.json" of
+            case Shell.currentFileTree s1 |> Dict.get "src/config.rs" of
                 Just (Clean txt) ->
                     String.contains "8080" txt && not (String.contains "3000" txt)
 
@@ -245,7 +245,7 @@ shellSedAndColorTests =
         hasCyanM =
             stRes.output
                 |> List.concat
-                |> List.any (\sp -> sp.color == Cyan && sp.text == "M config.json")
+                |> List.any (\sp -> sp.color == Cyan && sp.text == "M src/config.rs")
 
         hasBrightMagWc =
             stRes.output
@@ -288,10 +288,10 @@ gitUnitTests =
                 }
 
         ( s1, _ ) =
-            Shell.executeLine "sed -i 's/3000/9999/' config.json" (InGit g0)
+            Shell.executeLine "sed -i 's/3000/9999/' src/config.rs" (InGit g0)
 
         s2 =
-            runSteps [ "git add config.json", "git commit -m \"port 9999\"" ] s1
+            runSteps [ "git add src/config.rs", "git commit -m \"port 9999\"" ] s1
 
         okCommit =
             case s2 of
@@ -302,7 +302,7 @@ gitUnitTests =
                     False
 
         ( sDirty, _ ) =
-            Shell.editFileInState "auth.ts" "// wip" s2
+            Shell.editFileInState "src/auth.rs" "// wip" s2
 
         sStashed =
             runSteps [ "git stash", "git switch -c hotfix", "git switch main", "git stash pop" ] sDirty
@@ -327,10 +327,10 @@ jjUnitTests =
             Toy.mkJjCommit { changeSeed = "ju:0", parents = [], description = "init", files = Toy.baseFiles, immutable = True, timestamp = 1 }
 
         c1 =
-            Toy.mkJjCommit { changeSeed = "ju:1", parents = [ c0.changeId ], description = "step 1", files = Dict.insert "config.json" (Toy.replaceLine "3000" "8080" Toy.configBase) Toy.baseFiles, immutable = False, timestamp = 2 }
+            Toy.mkJjCommit { changeSeed = "ju:1", parents = [ c0.changeId ], description = "step 1", files = Dict.insert "src/config.rs" (Toy.replaceLine "3000" "8080" Toy.configBase) Toy.baseFiles, immutable = False, timestamp = 2 }
 
         c2 =
-            Toy.mkJjCommit { changeSeed = "ju:2", parents = [ c1.changeId ], description = "step 2", files = Dict.insert "config.json" (Toy.replaceLine "3000" "8080" Toy.configBase) Toy.baseFiles |> Dict.insert "api.ts" (Toy.replaceLine "\"ok\"" "\"v2\"" Toy.apiBase), immutable = False, timestamp = 3 }
+            Toy.mkJjCommit { changeSeed = "ju:2", parents = [ c1.changeId ], description = "step 2", files = Dict.insert "src/config.rs" (Toy.replaceLine "3000" "8080" Toy.configBase) Toy.baseFiles |> Dict.insert "src/main.rs" (Toy.replaceLine "\"ok\"" "\"v2\"" Toy.mainBase), immutable = False, timestamp = 3 }
 
         jj0 =
             Toy.mkJjRepo
@@ -357,7 +357,7 @@ jjUnitTests =
 
         ( afterEditC1, _ ) =
             runSteps [ "jj edit " ++ String.left 4 c1.changeId ] (InJj jj0)
-                |> Shell.editFileInState "utils.ts" (Toy.utilsBase ++ "\n// auto-rebased")
+                |> Shell.editFileInState "src/format.rs" (Toy.formatBase ++ "\n// auto-rebased")
 
         okAutoRebase =
             case afterEditC1 of
@@ -365,7 +365,7 @@ jjUnitTests =
                     case Dict.get c2.changeId jj.commits of
                         Just newC2 ->
                             newC2.commitId /= c2.commitId
-                                && (case Dict.get "utils.ts" newC2.files of
+                                && (case Dict.get "src/format.rs" newC2.files of
                                         Just (Clean txt) ->
                                             String.contains "auto-rebased" txt
 
@@ -429,9 +429,9 @@ lesson2AndDescribeTests =
                             case Jj.workingCopyCommit jj of
                                 Just wc ->
                                     ( wc.parents == [ mainId ]
-                                    , case Dict.get "auth.ts" wc.files of
+                                    , case Dict.get "src/auth.rs" wc.files of
                                         Just (Clean txt) ->
-                                            not (String.contains "token.length > 8" txt)
+                                            not (String.contains "token.len() > 8" txt)
 
                                         _ ->
                                             False
@@ -517,7 +517,7 @@ lesson2AndDescribeTests =
 
         -- Bare `jj describe` + `applyDescription` tests
         ( afterHotfixEdit, _ ) =
-            Shell.executeLine "sed -i 's/5000/1000/' config.json" afterNewMain
+            Shell.executeLine "sed -i 's/5000/1000/' src/config.rs" afterNewMain
 
         ( _, descOpenRes ) =
             Shell.executeLine "jj describe" afterHotfixEdit
@@ -540,7 +540,7 @@ lesson2AndDescribeTests =
                 && (case maybeBuf of
                         Just info ->
                             String.contains "JJ:" info.initialText
-                                && String.contains "M config.json" info.initialText
+                                && String.contains "M src/config.rs" info.initialText
 
                         Nothing ->
                             False
@@ -551,7 +551,7 @@ lesson2AndDescribeTests =
                 ( InJj jj, Just info ) ->
                     let
                         ( updatedJj, applyRes ) =
-                            Jj.applyDescription info.changeId "hotfix: lower timeout\n\nJJ: ignored comment\nJJ: M config.json" jj
+                            Jj.applyDescription info.changeId "hotfix: lower timeout\n\nJJ: ignored comment\nJJ: M src/config.rs" jj
                     in
                     not applyRes.isError
                         && (Jj.workingCopyCommit updatedJj
@@ -609,7 +609,7 @@ lesson2AndDescribeTests =
                             Shell.executeLine cmd1 s0
 
                         ( s2, _ ) =
-                            Shell.executeLine "sed -i 's/admn_/admin_/' auth.ts" s1
+                            Shell.executeLine "sed -i 's/admn_/admin_/' src/auth.rs" s1
                     in
                     case s2 of
                         InJj jj ->
@@ -619,7 +619,7 @@ lesson2AndDescribeTests =
                                         |> List.any
                                             (\c ->
                                                 String.startsWith pfx c.description
-                                                    && (case Dict.get "auth.ts" c.files of
+                                                    && (case Dict.get "src/auth.rs" c.files of
                                                             Just (Clean txt) ->
                                                                 String.contains "admin_" txt
 
@@ -638,7 +638,7 @@ lesson2AndDescribeTests =
                             False
     in
     [ assert "Ch2: jj new main sets working copy parent to main" okNewMainParent "wc.parents did not equal [main]"
-    , assert "Ch2: jj new main resets working copy files to main" okAuthReset "auth.ts still contained WIP edit"
+    , assert "Ch2: jj new main resets working copy files to main" okAuthReset "src/auth.rs still contained WIP edit"
     , assert ("Ch2: jj new " ++ mainShortPfx ++ " resolves prefix to main") okNewPrefixParent "wc.parents did not match main via prefix"
     , assert "jj log: renders real branching graph with no root dangle" okBranchGraph ("Unexpected log:\n" ++ logText)
     , assert "jj log: 2-parent megamerge renders ├─╮ once per commit" okMg2 ("Unexpected 2-parent log:\n" ++ mg2Text)
@@ -664,7 +664,7 @@ unwrapJj st =
 overnightFeatureTests : List TestResult
 overnightFeatureTests =
     let
-        -- Split tests using Chapter 4 setup (mixed commit with config.json + utils.ts)
+        -- Split tests using Chapter 4 setup (mixed commit with src/config.rs + src/format.rs)
         ch4Repo =
             Catalog.chapterById "split-commit"
                 |> Maybe.map (\ch -> ch.setup ())
@@ -690,7 +690,7 @@ overnightFeatureTests =
             unwrapJj ch4Repo
 
         ( afterSplitNoMsg, splitNoMsgRes ) =
-            Jj.applySplit ch4Jj.workingCopyId [ "config.json" ] Nothing ch4Jj
+            Jj.applySplit ch4Jj.workingCopyId [ "src/config.rs" ] Nothing ch4Jj
 
         okSplitNoMsgOpensEditor =
             not splitNoMsgRes.isError
@@ -707,7 +707,7 @@ overnightFeatureTests =
                     splitNoMsgRes.uiActions
 
         ( afterSplitWithMsg, splitWithMsgRes ) =
-            Jj.applySplit ch4Jj.workingCopyId [ "config.json" ] (Just "bump port") ch4Jj
+            Jj.applySplit ch4Jj.workingCopyId [ "src/config.rs" ] (Just "bump port") ch4Jj
 
         okSplitWithMsgNoEditor =
             not splitWithMsgRes.isError
@@ -718,7 +718,7 @@ overnightFeatureTests =
             Jj.applySplit ch4Jj.workingCopyId [] Nothing ch4Jj
 
         ( _, badSplitAll ) =
-            Jj.applySplit ch4Jj.workingCopyId [ "config.json", "utils.ts" ] Nothing ch4Jj
+            Jj.applySplit ch4Jj.workingCopyId [ "src/config.rs", "src/format.rs" ] Nothing ch4Jj
 
         okSplitValidation =
             badSplitEmpty.isError && badSplitAll.isError
@@ -731,8 +731,8 @@ overnightFeatureTests =
 
                 mixedFiles =
                     Toy.baseFiles
-                        |> Dict.insert "config.json" (Toy.replaceLine "3000" "8080" Toy.configBase)
-                        |> Dict.insert "utils.ts" (Toy.replaceLine "ms}ms" "ms} ms" Toy.utilsBase)
+                        |> Dict.insert "src/config.rs" (Toy.replaceLine "3000" "8080" Toy.configBase)
+                        |> Dict.insert "src/format.rs" (Toy.replaceLine "{}ms" "{} ms" Toy.formatBase)
 
                 c1 =
                     Toy.mkJjCommit { changeSeed = "sp:mid", parents = [ c0.changeId ], description = "mixed", files = mixedFiles, immutable = False, timestamp = 2 }
@@ -751,7 +751,7 @@ overnightFeatureTests =
                 )
 
         ( afterOlderSplit, olderSplitRes ) =
-            Shell.executeLine "jj split -r mid config.json -m \"first part\"" olderSplitSetup
+            Shell.executeLine "jj split -r mid src/config.rs -m \"first part\"" olderSplitSetup
 
         okSplitOlderRev =
             not olderSplitRes.isError
@@ -764,7 +764,7 @@ overnightFeatureTests =
                 |> Maybe.withDefault ch4Repo
 
         ( ch1Edited, _ ) =
-            Shell.executeLine "sed -i 's/3000/8080/' config.json" ch1Repo
+            Shell.executeLine "sed -i 's/3000/8080/' src/config.rs" ch1Repo
 
         ( _, bareCommitRes ) =
             Shell.executeLine "jj commit" ch1Edited
@@ -783,7 +783,7 @@ overnightFeatureTests =
                     bareCommitRes.uiActions
 
         ( afterApplyCommit, applyCommitRes ) =
-            Jj.applyCommitWithDescription "bind 8080\n\nJJ: ignored line\nJJ: M config.json" (unwrapJj ch1Edited)
+            Jj.applyCommitWithDescription "bind 8080\n\nJJ: ignored line\nJJ: M src/config.rs" (unwrapJj ch1Edited)
 
         okApplyCommit =
             not applyCommitRes.isError
@@ -820,7 +820,7 @@ overnightFeatureTests =
 
         okDiffStat =
             not statRes.isError
-                && String.contains "M config.json" statText
+                && String.contains "M src/config.rs" statText
                 && String.contains "1 file(s) changed" statText
                 && not (String.contains "@@" statText)
 
@@ -844,8 +844,8 @@ overnightFeatureTests =
 
         okLogPatch =
             not logPatchRes.isError
-                && String.contains "config.json" logPatchText
-                && String.contains "+  \"port\": 8080" logPatchText
+                && String.contains "src/config.rs" logPatchText
+                && String.contains "+        port: 8080" logPatchText
 
         ch3WithOps =
             runSteps [ "jj prev --edit", "jj next --edit" ] ch3Repo
@@ -934,12 +934,12 @@ overnightFeatureTests =
 
         -- jj restore & jj restore --from
         ( afterRestore, restoreRes ) =
-            Shell.executeLine "jj restore config.json" ch1Edited
+            Shell.executeLine "jj restore src/config.rs" ch1Edited
 
         okRestore =
             not restoreRes.isError
                 && (Jj.workingCopyCommit (unwrapJj afterRestore)
-                        |> Maybe.andThen (\wc -> Dict.get "config.json" wc.files)
+                        |> Maybe.andThen (\wc -> Dict.get "src/config.rs" wc.files)
                         |> Maybe.map
                             (\st ->
                                 case st of
@@ -953,17 +953,17 @@ overnightFeatureTests =
                    )
 
         ( afterRestoreFrom, restoreFromRes ) =
-            Shell.executeLine "jj restore --from main auth.ts" ch3Repo
+            Shell.executeLine "jj restore --from main src/auth.rs" ch3Repo
 
         okRestoreFrom =
             not restoreFromRes.isError
                 && (Jj.workingCopyCommit (unwrapJj afterRestoreFrom)
-                        |> Maybe.andThen (\wc -> Dict.get "auth.ts" wc.files)
+                        |> Maybe.andThen (\wc -> Dict.get "src/auth.rs" wc.files)
                         |> Maybe.map
                             (\st ->
                                 case st of
                                     Clean txt ->
-                                        not (String.contains "isAdmin" txt)
+                                        not (String.contains "is_admin" txt)
 
                                     _ ->
                                         False
@@ -1019,8 +1019,8 @@ overnightFeatureTests =
     , assert "jj prev --edit: refuses immutable root commit" okPrevImmutable "Should reject immutable commit"
     , assert "jj prev: creates new empty @ on parent commit" okPrevNew "Failed to create empty @ on parent"
     , assert "jj next: errors when multiple children exist" okAmbigNext "Expected ambiguous child error"
-    , assert "jj restore: reverts config.json to parent content" okRestore "config.json was not restored"
-    , assert "jj restore --from: restores auth.ts from main" okRestoreFrom "auth.ts still contained isAdmin"
+    , assert "jj restore: reverts src/config.rs to parent content" okRestore "src/config.rs was not restored"
+    , assert "jj restore --from: restores src/auth.rs from main" okRestoreFrom "src/auth.rs still contained is_admin"
     , assert "jj duplicate: creates a new commit copy" okDup "Commit count did not increase"
     , assert "autocomplete: completes jj show, op IDs, and bookmarks" okAutocomplete ("show=" ++ completedShow)
     ]
@@ -1051,7 +1051,7 @@ colocatedUnitTests =
             col0
                 |> runSteps
                     [ "jj git init --colocate"
-                    , "sed -i 's/\"ok\"/\"col\"/' api.ts"
+                    , "sed -i 's/\"ok\"/\"col\"/' src/main.rs"
                     , "jj commit -m \"from jj\""
                     , "git log --oneline"
                     ]

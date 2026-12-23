@@ -26,12 +26,12 @@ promptForState state =
             "git (" ++ Git.headLabel git ++ ") $"
 
         InJj _ ->
-            "dev@jj:~/pulse-api$"
+            "dev@jj:~/pulse$"
 
         InColocated col ->
             case col.jj of
                 Just _ ->
-                    "dev@jj+git:~/pulse-api$"
+                    "dev@jj+git:~/pulse$"
 
                 Nothing ->
                     "git (" ++ Git.headLabel col.git ++ ") $"
@@ -126,7 +126,7 @@ viewVsCodeWindow cfg =
     in
     Html.section [ Attr.class "vscode-float", Attr.attribute "aria-label" "VS Code workbench" ]
         [ header [ Attr.class "vsc-titlebar" ]
-            [ span [ Attr.class "vsc-title-text" ] [ text "pulse-api — Visual Studio Code" ]
+            [ span [ Attr.class "vsc-title-text" ] [ text "pulse — Visual Studio Code" ]
             , if cfg.isSandbox then
                 button [ Attr.class "vsc-title-action", Evt.onClick ExitSandbox ] [ text "← chapters" ]
 
@@ -136,41 +136,8 @@ viewVsCodeWindow cfg =
         , div [ Attr.class "vsc-body" ]
             [ Html.aside [ Attr.class "vsc-sidebar" ]
                 [ div [ Attr.class "vsc-sb-head" ] [ text "Explorer" ]
-                , div [ Attr.class "vsc-folder-row" ] [ text "▾ PULSE-API" ]
-                , div [ Attr.class "vsc-file-list" ]
-                    (List.map
-                        (\path ->
-                            let
-                                isActive =
-                                    cfg.describeBuffer == Nothing && cfg.selectedCommit == Nothing && path == cfg.activeFile
-
-                                isMod =
-                                    Set.member path modifiedFiles
-
-                                isConf =
-                                    Set.member path conflictFiles
-                            in
-                            button
-                                [ Attr.class
-                                    ("vsc-file-btn"
-                                        ++ (if isActive then " active" else "")
-                                        ++ (if isConf then " conflicted" else if isMod then " modified" else "")
-                                    )
-                                , Evt.onClick (SelectFile path)
-                                ]
-                                [ span [ Attr.class "fname" ] [ text path ]
-                                , if isConf then
-                                    span [ Attr.class "f-badge f-conflict" ] [ text "C" ]
-
-                                  else if isMod then
-                                    span [ Attr.class "f-badge f-mod" ] [ text "M" ]
-
-                                  else
-                                    text ""
-                                ]
-                        )
-                        fileList
-                    )
+                , div [ Attr.class "vsc-folder-row" ] [ text "▾ PULSE" ]
+                , viewExplorerFiles cfg.activeFile (cfg.describeBuffer == Nothing && cfg.selectedCommit == Nothing) modifiedFiles conflictFiles fileList
                 , viewSidebarLog cfg.repoState cfg.selectedCommit
                 ]
             , div
@@ -226,6 +193,58 @@ viewVsCodeWindow cfg =
                 [ span [] [ text cfg.statusRight ] ]
             ]
         ]
+
+
+viewExplorerFiles : String -> Bool -> Set.Set String -> Set.Set String -> List String -> Html Msg
+viewExplorerFiles activeFile showActive modifiedFiles conflictFiles fileList =
+    let
+        rootFiles =
+            List.filter (\p -> not (String.startsWith "src/" p)) fileList
+
+        srcFiles =
+            List.filter (String.startsWith "src/") fileList
+
+        renderRow isNested label path =
+            let
+                isActive =
+                    showActive && path == activeFile
+
+                isMod =
+                    Set.member path modifiedFiles
+
+                isConf =
+                    Set.member path conflictFiles
+            in
+            button
+                [ Attr.class
+                    ("vsc-file-btn"
+                        ++ (if isNested then " is-nested" else "")
+                        ++ (if isActive then " active" else "")
+                        ++ (if isConf then " conflicted" else if isMod then " modified" else "")
+                    )
+                , Evt.onClick (SelectFile path)
+                ]
+                [ span [ Attr.class "fname" ] [ text label ]
+                , if isConf then
+                    span [ Attr.class "f-badge f-conflict" ] [ text "C" ]
+
+                  else if isMod then
+                    span [ Attr.class "f-badge f-mod" ] [ text "M" ]
+
+                  else
+                    text ""
+                ]
+
+        srcGroup =
+            if List.isEmpty srcFiles then
+                []
+
+            else
+                div [ Attr.class "vsc-subfolder-row" ] [ text "▾ src" ]
+                    :: List.map (\p -> renderRow True (String.dropLeft 4 p) p) srcFiles
+    in
+    div [ Attr.class "vsc-file-list" ]
+        (List.map (\p -> renderRow False p p) rootFiles ++ srcGroup)
 
 
 modifiedFileSet : RepoState -> Set.Set String
@@ -368,7 +387,13 @@ viewEditorArea cfg modifiedFiles conflictFiles =
                             String.lines cfg.editorDraft
 
                         fileLang =
-                            if String.endsWith ".json" cfg.activeFile then
+                            if String.endsWith ".rs" cfg.activeFile then
+                                "UTF-8 · Rust"
+
+                            else if String.endsWith ".toml" cfg.activeFile then
+                                "UTF-8 · TOML"
+
+                            else if String.endsWith ".json" cfg.activeFile then
                                 "UTF-8 · JSON"
 
                             else if String.endsWith ".ts" cfg.activeFile then
@@ -870,7 +895,7 @@ renderStyledPrompt state =
         InJj _ ->
             [ span [ Attr.class "p-user" ] [ text "dev@jj" ]
             , text ":"
-            , span [ Attr.class "p-path" ] [ text "~/pulse-api" ]
+            , span [ Attr.class "p-path" ] [ text "~/pulse" ]
             , text "$"
             ]
 
@@ -879,7 +904,7 @@ renderStyledPrompt state =
                 Just _ ->
                     [ span [ Attr.class "p-user" ] [ text "dev@jj+git" ]
                     , text ":"
-                    , span [ Attr.class "p-path" ] [ text "~/pulse-api" ]
+                    , span [ Attr.class "p-path" ] [ text "~/pulse" ]
                     , text "$"
                     ]
 
@@ -971,11 +996,201 @@ highlightLine file line =
         else
             [ text line ]
 
+    else if String.endsWith ".rs" file then
+        highlightRustLine line
+
+    else if String.endsWith ".toml" file then
+        highlightTomlLine line
+
     else if String.endsWith ".ts" file then
         highlightTsLine line
 
     else
         [ text line ]
+
+
+rustKeywords : Set.Set String
+rustKeywords =
+    Set.fromList
+        [ "pub"
+        , "fn"
+        , "struct"
+        , "enum"
+        , "impl"
+        , "mod"
+        , "use"
+        , "let"
+        , "mut"
+        , "const"
+        , "return"
+        , "if"
+        , "else"
+        , "match"
+        , "true"
+        , "false"
+        , "static"
+        , "self"
+        , "super"
+        , "crate"
+        ]
+
+
+rustTypes : Set.Set String
+rustTypes =
+    Set.fromList
+        [ "bool"
+        , "str"
+        , "String"
+        , "u8"
+        , "u16"
+        , "u32"
+        , "u64"
+        , "usize"
+        , "i32"
+        , "i64"
+        , "f64"
+        , "Config"
+        , "Option"
+        , "Result"
+        ]
+
+
+highlightRustLine : String -> List (Html Msg)
+highlightRustLine line =
+    let
+        isIdentStart c =
+            Char.isAlpha c || c == '_'
+
+        isIdentChar c =
+            Char.isAlphaNum c || c == '_'
+
+        takeString quote cs acc =
+            case cs of
+                [] ->
+                    ( String.fromList (List.reverse acc), [] )
+
+                '\\' :: next :: rest ->
+                    takeString quote rest (next :: '\\' :: acc)
+
+                c :: rest ->
+                    if c == quote then
+                        ( String.fromList (List.reverse (c :: acc)), rest )
+
+                    else
+                        takeString quote rest (c :: acc)
+
+        takeWhile pred cs acc =
+            case cs of
+                [] ->
+                    ( String.fromList (List.reverse acc), [] )
+
+                c :: rest ->
+                    if pred c then
+                        takeWhile pred rest (c :: acc)
+
+                    else
+                        ( String.fromList (List.reverse acc), cs )
+
+        go cs acc =
+            case cs of
+                [] ->
+                    List.reverse acc
+
+                '/' :: '/' :: _ ->
+                    List.reverse (span [ Attr.class "s-comment" ] [ text (String.fromList cs) ] :: acc)
+
+                c :: rest ->
+                    if c == '"' then
+                        let
+                            ( strTok, after ) =
+                                takeString c rest [ c ]
+                        in
+                        go after (span [ Attr.class "s-str" ] [ text strTok ] :: acc)
+
+                    else if isIdentStart c then
+                        let
+                            ( word, after ) =
+                                takeWhile isIdentChar rest [ c ]
+                        in
+                        case after of
+                            '!' :: tail ->
+                                go tail (span [ Attr.class "s-key" ] [ text (word ++ "!") ] :: acc)
+
+                            _ ->
+                                let
+                                    node =
+                                        if Set.member word rustKeywords then
+                                            span [ Attr.class "s-kw" ] [ text word ]
+
+                                        else if Set.member word rustTypes then
+                                            span [ Attr.class "s-key" ] [ text word ]
+
+                                        else
+                                            text word
+                                in
+                                go after (node :: acc)
+
+                    else if Char.isDigit c then
+                        let
+                            ( numTok, after ) =
+                                takeWhile (\ch -> Char.isDigit ch || ch == '.' || ch == '_') rest [ c ]
+                        in
+                        go after (span [ Attr.class "s-num" ] [ text numTok ] :: acc)
+
+                    else
+                        let
+                            ( plainTok, after ) =
+                                takeWhile
+                                    (\ch ->
+                                        ch /= '"'
+                                            && ch /= '/'
+                                            && not (isIdentStart ch)
+                                            && not (Char.isDigit ch)
+                                    )
+                                    rest
+                                    [ c ]
+                        in
+                        go after (text plainTok :: acc)
+    in
+    go (String.toList line) []
+
+
+highlightTomlLine : String -> List (Html Msg)
+highlightTomlLine line =
+    let
+        trimmed =
+            String.trimLeft line
+    in
+    if String.startsWith "#" trimmed then
+        [ span [ Attr.class "s-comment" ] [ text line ] ]
+
+    else if String.startsWith "[" trimmed then
+        [ span [ Attr.class "s-kw" ] [ text line ] ]
+
+    else
+        case String.indexes "=" line of
+            idx :: _ ->
+                let
+                    k =
+                        String.left idx line
+
+                    rest =
+                        String.dropLeft (idx + 1) line
+
+                    valClass =
+                        if String.contains "\"" rest then
+                            "s-str"
+
+                        else
+                            "s-num"
+                in
+                [ span [ Attr.class "s-key" ] [ text k ]
+                , text "="
+                , span [ Attr.class valClass ] [ text rest ]
+                ]
+
+            [] ->
+                [ text line ]
 
 
 tsKeywords : Set.Set String

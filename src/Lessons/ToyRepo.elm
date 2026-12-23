@@ -1,16 +1,16 @@
 module Lessons.ToyRepo exposing
-    ( authBase
-    , baseFiles
+    ( baseFiles
     , cargoTomlBase
     , configBase
-    , formatBase
     , mainBase
     , mkGitCommit
     , mkGitRepo
     , mkJjCommit
     , mkJjRepo
     , readmeBase
+    , renderBase
     , replaceLine
+    , snakeBase
     )
 
 import Dict exposing (Dict)
@@ -23,7 +23,7 @@ import Engine.Types exposing (FileState(..), FileTree)
 cargoTomlBase : String
 cargoTomlBase =
     """[package]
-name = "pulse"
+name = "snake"
 version = "0.1.0"
 edition = "2021"
 
@@ -33,78 +33,78 @@ lto = true"""
 
 readmeBase : String
 readmeBase =
-    """# pulse
+    """# snake
 
-Tiny Rust CLI for checking service health and tokens.
+Tiny terminal Snake game written in Rust.
 
-## Commands
-- pulse check
-- pulse metrics
-- pulse version"""
+## Controls
+- w / a / s / d to steer
+- p to pause
+- q to quit"""
 
 
 configBase : String
 configBase =
     """pub struct Config {
-    pub service: &'static str,
-    pub port: u16,
-    pub timeout_ms: u64,
-    pub rate_limit: u32,
+    pub width: usize,
+    pub height: usize,
+    pub tick_ms: u64,
+    pub food_points: u32,
 }
 
 pub fn default_config() -> Config {
     Config {
-        service: "pulse",
-        port: 3000,
-        timeout_ms: 5000,
-        rate_limit: 100,
+        width: 20,
+        height: 12,
+        tick_ms: 120,
+        food_points: 10,
     }
 }"""
 
 
-authBase : String
-authBase =
-    """pub fn verify_token(token: &str) -> bool {
-    !token.is_empty() && token.starts_with("pls_")
+snakeBase : String
+snakeBase =
+    """pub fn hit_wall(x: i32, y: i32, width: i32, height: i32) -> bool {
+    x < 0 || y < 0 || x >= width || y >= height
 }
 
-pub fn get_role(token: &str) -> &'static str {
-    if verify_token(token) { "member" } else { "guest" }
+pub fn next_speed(score: u32) -> u64 {
+    if score >= 50 { 80 } else { 120 }
+}"""
+
+
+renderBase : String
+renderBase =
+    """pub fn head_glyph() -> char {
+    '@'
+}
+
+pub fn format_score(score: u32) -> String {
+    format!("score: {}pts", score)
 }"""
 
 
 mainBase : String
 mainBase =
-    """mod auth;
-mod config;
-mod format;
+    """mod config;
+mod render;
+mod snake;
 
-pub fn handle_health() -> &'static str {
-    "ok"
+pub fn title_banner() -> &'static str {
+    "SNAKE"
 }
 
-pub fn handle_metrics(token: &str) -> &'static str {
-    if !auth::verify_token(token) {
-        return "401 unauthorized";
+pub fn status_line(alive: bool, score: u32) -> String {
+    if !alive {
+        return "game over".to_string();
     }
-    "uptime=99.9%"
+    render::format_score(score)
 }
 
 fn main() {
     let cfg = config::default_config();
-    println!("{}", format::log_line("info", handle_health()));
-    println!("listening on :{}", cfg.port);
-}"""
-
-
-formatBase : String
-formatBase =
-    """pub fn log_line(level: &str, msg: &str) -> String {
-    format!("[{}] {}", level, msg)
-}
-
-pub fn format_ms(ms: u64) -> String {
-    format!("{}ms", ms)
+    println!("{} ({}x{})", title_banner(), cfg.width, cfg.height);
+    println!("{}", status_line(true, 0));
 }"""
 
 
@@ -113,10 +113,10 @@ baseFiles =
     Dict.fromList
         [ ( "Cargo.toml", cargoTomlBase )
         , ( "README.md", readmeBase )
-        , ( "src/auth.rs", authBase )
         , ( "src/config.rs", configBase )
-        , ( "src/format.rs", formatBase )
         , ( "src/main.rs", mainBase )
+        , ( "src/render.rs", renderBase )
+        , ( "src/snake.rs", snakeBase )
         ]
 
 

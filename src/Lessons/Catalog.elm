@@ -212,10 +212,10 @@ ch01ColocateStart =
         setup () =
             let
                 c0 =
-                    Toy.mkGitCommit "c1:base" [] "Initial pulse CLI" Toy.baseFiles 1
+                    Toy.mkGitCommit "c1:base" [] "Initial snake game" Toy.baseFiles 1
 
                 c1 =
-                    Toy.mkGitCommit "c1:c1" [ c0.id ] "Add token helper" (Dict.insert "src/auth.rs" (Toy.authBase ++ "\n// ready") Toy.baseFiles) 2
+                    Toy.mkGitCommit "c1:c1" [ c0.id ] "Add wall check helper" (Dict.insert "src/snake.rs" (Toy.snakeBase ++ "\n// bounds checked") Toy.baseFiles) 2
             in
             InColocated
                 { git =
@@ -236,7 +236,7 @@ ch01ColocateStart =
     , act = Act1MentalModel
     , title = "Drop jj Into Your Git Repo"
     , subtitle = "Layer jj onto .git — use both side by side with zero risk."
-    , story = "You're already inside a Git repo for the pulse Rust CLI (only .git/ exists). Drop jj right on top with --colocate, change port 3000 to 8080 in src/config.rs with no branch or staging area, and watch Git stay 100% in sync."
+    , story = "You're already inside a Git repo for the snake terminal game (only .git/ exists). Drop jj right on top with --colocate, widen the board from 20 to 30 in src/config.rs with no branch or staging area, and watch Git stay 100% in sync."
     , gitAside = "In Git, you'd pause to create a branch, edit, git add, and git commit. With jj colocated beside .git/, you edit immediately — and git log still sees everything."
     , initialFile = "src/config.rs"
     , setup = setup
@@ -256,20 +256,20 @@ ch01ColocateStart =
           }
         , { id = "c1-edit"
           , title = "Edit src/config.rs"
-          , instruction = "Change port 3000 to 8080 right in the editor (Ctrl+S to save) or in the terminal — no branch, no staging area."
-          , exampleCmd = \_ -> "sed -i 's/3000/8080/' src/config.rs"
-          , check = \ctx -> jjAnyCommitContains "src/config.rs" "8080" ctx.repo
+          , instruction = "Change width 20 to 30 right in the editor (Ctrl+S to save) or in the terminal — no branch, no staging area."
+          , exampleCmd = \_ -> "sed -i 's/20/30/' src/config.rs"
+          , check = \ctx -> jjAnyCommitContains "src/config.rs" "30" ctx.repo
           }
         , { id = "c1-st"
           , title = "Check status"
           , instruction = "Run jj st and notice the true jj colors: cyan M, magenta Change ID, blue Commit ID."
           , exampleCmd = \_ -> "jj st"
-          , check = \ctx -> jjAnyCommitContains "src/config.rs" "8080" ctx.repo && ranAnyPrefix [ "jj st", "jj status" ] ctx
+          , check = \ctx -> jjAnyCommitContains "src/config.rs" "30" ctx.repo && ranAnyPrefix [ "jj st", "jj status" ] ctx
           }
         , { id = "c1-desc"
           , title = "Describe your change"
           , instruction = "Give commit @ a clear message (or run bare jj describe to open the editor)."
-          , exampleCmd = \_ -> "jj describe -m \"bind port 8080\""
+          , exampleCmd = \_ -> "jj describe -m \"widen board to 30\""
           , check =
                 \ctx ->
                     case ctx.repo of
@@ -302,7 +302,7 @@ ch01ColocateStart =
           , title = "Start the next task"
           , instruction = "Create a fresh empty @ commit on top and keep moving."
           , exampleCmd = \_ -> "jj new"
-          , check = \ctx -> jjAnyCommitContains "src/config.rs" "8080" ctx.repo && jjWcIsEmpty ctx.repo
+          , check = \ctx -> jjAnyCommitContains "src/config.rs" "30" ctx.repo && jjWcIsEmpty ctx.repo
           }
         ]
     , recapNote = "No branch created, nothing staged, and Git saw your commit live. At the end of the course we'll even delete .jj/ to prove zero lock-in."
@@ -312,16 +312,16 @@ ch01ColocateStart =
 ch02Interruption : Chapter
 ch02Interruption =
     let
-        authWip =
-            Toy.replaceLine "token.starts_with(\"pls_\")" "token.starts_with(\"pls_\") && token.len() > 8" Toy.authBase
+        speedWip =
+            Toy.replaceLine "if score >= 50" "if score >= 50 && score < 200" Toy.snakeBase
 
         setup () =
             let
                 c0 =
-                    Toy.mkJjCommit { changeSeed = "c2:base", parents = [], description = "Initial pulse CLI", files = Toy.baseFiles, immutable = True, timestamp = 1 }
+                    Toy.mkJjCommit { changeSeed = "c2:base", parents = [], description = "Initial snake game", files = Toy.baseFiles, immutable = True, timestamp = 1 }
 
                 feat =
-                    Toy.mkJjCommit { changeSeed = "c2:feat", parents = [ c0.changeId ], description = "WIP: strengthen token validation", files = Dict.insert "src/auth.rs" authWip Toy.baseFiles, immutable = False, timestamp = 2 }
+                    Toy.mkJjCommit { changeSeed = "c2:feat", parents = [ c0.changeId ], description = "WIP: cap speed curve", files = Dict.insert "src/snake.rs" speedWip Toy.baseFiles, immutable = False, timestamp = 2 }
             in
             InJj
                 (Toy.mkJjRepo
@@ -337,15 +337,15 @@ ch02Interruption =
     , number = 2
     , act = Act1MentalModel
     , title = "The Interruption"
-    , subtitle = "Urgent hotfix on main with zero stashing."
-    , story = "You're halfway through strengthening src/auth.rs when prod pings: src/config.rs needs timeout_ms lowered to 1000 immediately on top of main."
+    , subtitle = "Urgent fix on main with zero stashing."
+    , story = "You're halfway through tuning src/snake.rs when a friend says the game feels sluggish: tick_ms in src/config.rs should drop from 120 to 80 right on top of main."
     , gitAside = "In Git, switching to main would fail with a dirty tree — forcing git stash, switch, fix, commit, switch back, and stash pop."
-    , initialFile = "src/auth.rs"
+    , initialFile = "src/snake.rs"
     , setup = setup
     , steps =
         [ { id = "c2-new-main"
           , title = "Jump straight off main"
-          , instruction = "Start a brand new commit directly on top of main. Your WIP src/auth.rs commit stays safely right where it is."
+          , instruction = "Start a brand new commit directly on top of main. Your WIP src/snake.rs commit stays safely right where it is."
           , exampleCmd = \_ -> "jj new main"
           , check =
                 \ctx ->
@@ -361,15 +361,15 @@ ch02Interruption =
                             False
           }
         , { id = "c2-fix"
-          , title = "Apply the hotfix"
-          , instruction = "Lower timeout_ms from 5000 to 1000 in src/config.rs (edit directly + Ctrl+S, or run sed below)."
-          , exampleCmd = \_ -> "sed -i 's/5000/1000/' src/config.rs"
-          , check = \ctx -> jjAnyCommitContains "src/config.rs" "1000" ctx.repo
+          , title = "Speed up tick_ms"
+          , instruction = "Lower tick_ms from 120 to 80 in src/config.rs (edit directly + Ctrl+S, or run sed below)."
+          , exampleCmd = \_ -> "sed -i 's/120/80/' src/config.rs"
+          , check = \ctx -> jjAnyCommitContains "src/config.rs" "80" ctx.repo
           }
         , { id = "c2-desc"
-          , title = "Describe the hotfix"
+          , title = "Describe the fix"
           , instruction = "Label this commit so it's clear in jj log."
-          , exampleCmd = \_ -> "jj describe -m \"hotfix: lower timeout\""
+          , exampleCmd = \_ -> "jj describe -m \"hotfix: faster tick rate\""
           , check =
                 \ctx ->
                     case ctx.repo of
@@ -382,7 +382,7 @@ ch02Interruption =
                                             && not c.immutable
                                             && (case Dict.get "src/config.rs" c.files of
                                                     Just (Clean t) ->
-                                                        String.contains "1000" t
+                                                        String.contains "80" t
 
                                                     _ ->
                                                         False
@@ -394,7 +394,7 @@ ch02Interruption =
           }
         , { id = "c2-back"
           , title = "Hop right back to your WIP"
-          , instruction = "Use jj edit to move @ directly back to your src/auth.rs feature commit. Notice you only need the bold highlighted prefix of the Change ID (often a single letter!) — unlike Git's longer SHAs."
+          , instruction = "Use jj edit to move @ directly back to your src/snake.rs feature commit. Notice you only need the bold highlighted prefix of the Change ID (often a single letter!) — unlike Git's longer SHAs."
           , exampleCmd = \repo -> "jj edit " ++ jjCommitIdByDesc "WIP:" repo
           , check = \ctx -> jjWcMatchesDesc "WIP:" ctx.repo
           }
@@ -406,28 +406,28 @@ ch02Interruption =
 ch03EditOlderCommit : Chapter
 ch03EditOlderCommit =
     let
-        authBuggy =
-            Toy.authBase ++ "\n\npub fn is_admin(token: &str) -> bool {\n    token.starts_with(\"admn_\")\n}"
+        snakeBuggy =
+            Toy.snakeBase ++ "\n\npub fn mode_label(fast: bool) -> &'static str {\n    if fast { \"trubo\" } else { \"normal\" }\n}"
 
         mainAdd =
-            Toy.mainBase ++ "\n\npub fn ping() -> &'static str {\n    \"pong\"\n}"
+            Toy.mainBase ++ "\n\npub fn pause_banner() -> &'static str {\n    \"PAUSED\"\n}"
 
-        fmtAdd =
-            Toy.formatBase ++ "\n\npub const VERSION: &str = \"0.2.0\";"
+        renderAdd =
+            Toy.renderBase ++ "\n\npub fn border_char() -> char {\n    '#'\n}"
 
         setup () =
             let
                 c0 =
-                    Toy.mkJjCommit { changeSeed = "c3:base", parents = [], description = "Initial pulse CLI", files = Toy.baseFiles, immutable = True, timestamp = 1 }
+                    Toy.mkJjCommit { changeSeed = "c3:base", parents = [], description = "Initial snake game", files = Toy.baseFiles, immutable = True, timestamp = 1 }
 
                 a =
-                    Toy.mkJjCommit { changeSeed = "c3:a", parents = [ c0.changeId ], description = "A: add is_admin check", files = Dict.insert "src/auth.rs" authBuggy Toy.baseFiles, immutable = False, timestamp = 2 }
+                    Toy.mkJjCommit { changeSeed = "c3:a", parents = [ c0.changeId ], description = "A: add mode_label helper", files = Dict.insert "src/snake.rs" snakeBuggy Toy.baseFiles, immutable = False, timestamp = 2 }
 
                 b =
-                    Toy.mkJjCommit { changeSeed = "c3:b", parents = [ a.changeId ], description = "B: add ping helper", files = Dict.insert "src/auth.rs" authBuggy Toy.baseFiles |> Dict.insert "src/main.rs" mainAdd, immutable = False, timestamp = 3 }
+                    Toy.mkJjCommit { changeSeed = "c3:b", parents = [ a.changeId ], description = "B: add pause banner", files = Dict.insert "src/snake.rs" snakeBuggy Toy.baseFiles |> Dict.insert "src/main.rs" mainAdd, immutable = False, timestamp = 3 }
 
                 c =
-                    Toy.mkJjCommit { changeSeed = "c3:c", parents = [ b.changeId ], description = "C: bump VERSION", files = Dict.insert "src/auth.rs" authBuggy Toy.baseFiles |> Dict.insert "src/main.rs" mainAdd |> Dict.insert "src/format.rs" fmtAdd, immutable = False, timestamp = 4 }
+                    Toy.mkJjCommit { changeSeed = "c3:c", parents = [ b.changeId ], description = "C: add grid border", files = Dict.insert "src/snake.rs" snakeBuggy Toy.baseFiles |> Dict.insert "src/main.rs" mainAdd |> Dict.insert "src/render.rs" renderAdd, immutable = False, timestamp = 4 }
             in
             InJj
                 (Toy.mkJjRepo
@@ -444,9 +444,9 @@ ch03EditOlderCommit =
     , act = Act1MentalModel
     , title = "Fixing an Older Commit"
     , subtitle = "Edit commit A directly — B and C auto-rebase."
-    , story = "You built a 3-commit stack (A → B → C). While testing C, you notice commit A has a typo in src/auth.rs: is_admin checks for \"admn_\" instead of \"admin_\"."
+    , story = "You built a 3-commit stack (A → B → C). While testing C, you spot a typo in commit A's src/snake.rs: mode_label returns \"trubo\" instead of \"turbo\"."
     , gitAside = "In Git, you'd run git rebase -i main, mark A as edit, amend, and rebase --continue."
-    , initialFile = "src/auth.rs"
+    , initialFile = "src/snake.rs"
     , setup = setup
     , steps =
         [ { id = "c3-edit-a"
@@ -456,9 +456,9 @@ ch03EditOlderCommit =
           , check = \ctx -> jjWcMatchesDesc "A:" ctx.repo
           }
         , { id = "c3-fix"
-          , title = "Fix the typo in src/auth.rs"
-          , instruction = "Replace admn_ with admin_. Watch jj automatically rebase commits B and C on top!"
-          , exampleCmd = \_ -> "sed -i 's/admn_/admin_/' src/auth.rs"
+          , title = "Fix the typo in src/snake.rs"
+          , instruction = "Replace trubo with turbo. Watch jj automatically rebase commits B and C on top!"
+          , exampleCmd = \_ -> "sed -i 's/trubo/turbo/' src/snake.rs"
           , check =
                 \ctx ->
                     case ctx.repo of
@@ -469,9 +469,9 @@ ch03EditOlderCommit =
                                         |> List.any
                                             (\c ->
                                                 String.startsWith descNeedle c.description
-                                                    && (case Dict.get "src/auth.rs" c.files of
+                                                    && (case Dict.get "src/snake.rs" c.files of
                                                             Just (Clean txt) ->
-                                                                String.contains "admin_" txt
+                                                                String.contains "turbo" txt
 
                                                             _ ->
                                                                 False
@@ -495,7 +495,7 @@ ch03EditOlderCommit =
           , title = "Verify the rebased stack"
           , instruction = "Run jj log — notice A, B, and C kept their Change IDs while getting fresh Commit IDs."
           , exampleCmd = \_ -> "jj log"
-          , check = \ctx -> jjAnyCommitContains "src/auth.rs" "admin_" ctx.repo && ranPrefix "jj log" ctx
+          , check = \ctx -> jjAnyCommitContains "src/snake.rs" "turbo" ctx.repo && ranPrefix "jj log" ctx
           }
         ]
     , recapNote = "Every mutable commit in your stack is directly editable. Descendants auto-rebase every single time."
@@ -513,16 +513,16 @@ ch04SplitCommit =
     let
         bothFiles =
             Toy.baseFiles
-                |> Dict.insert "src/config.rs" (Toy.replaceLine "port: 3000" "port: 8080" Toy.configBase)
-                |> Dict.insert "src/format.rs" (Toy.replaceLine "format!(\"[{}] {}\", level, msg)" "format!(\"[pulse:{}] {}\", level, msg)" Toy.formatBase)
+                |> Dict.insert "src/config.rs" (Toy.replaceLine "width: 20" "width: 30" Toy.configBase)
+                |> Dict.insert "src/render.rs" (Toy.replaceLine "score: {}pts" "SCORE: {}pts" Toy.renderBase)
 
         setup () =
             let
                 c0 =
-                    Toy.mkJjCommit { changeSeed = "c4:base", parents = [], description = "Initial pulse CLI", files = Toy.baseFiles, immutable = True, timestamp = 1 }
+                    Toy.mkJjCommit { changeSeed = "c4:base", parents = [], description = "Initial snake game", files = Toy.baseFiles, immutable = True, timestamp = 1 }
 
                 mixed =
-                    Toy.mkJjCommit { changeSeed = "c4:mixed", parents = [ c0.changeId ], description = "Update port and logger prefix", files = bothFiles, immutable = False, timestamp = 2 }
+                    Toy.mkJjCommit { changeSeed = "c4:mixed", parents = [ c0.changeId ], description = "Widen board and uppercase score", files = bothFiles, immutable = False, timestamp = 2 }
             in
             InJj
                 (Toy.mkJjRepo
@@ -539,7 +539,7 @@ ch04SplitCommit =
     , act = Act2Rewriting
     , title = "Splitting a Tangled Commit"
     , subtitle = "Separate unrelated changes without git reset."
-    , story = "Oops — one commit mixes a src/config.rs port bump with a src/format.rs logger prefix change. Let's split them into two clean atomic commits."
+    , story = "Oops — one commit mixes a src/config.rs board resize with a src/render.rs score label tweak. Let's split them into two clean atomic commits."
     , gitAside = "In Git, splitting HEAD means uncommitting with git reset HEAD~1 and carefully re-staging each piece."
     , initialFile = "src/config.rs"
     , setup = setup
@@ -552,8 +552,8 @@ ch04SplitCommit =
           }
         , { id = "c4-split"
           , title = "Split src/config.rs into its own commit"
-          , instruction = "Pass src/config.rs to jj split — src/format.rs stays neatly in the second commit (or run bare jj split for the in-terminal :builtin TUI)."
-          , exampleCmd = \_ -> "jj split src/config.rs -m \"bump port to 8080\""
+          , instruction = "Pass src/config.rs to jj split — src/render.rs stays neatly in the second commit (or run bare jj split for the in-terminal :builtin TUI)."
+          , exampleCmd = \_ -> "jj split src/config.rs -m \"widen board to 30\""
           , check =
                 \ctx ->
                     case ctx.repo of
@@ -585,33 +585,33 @@ ch05PluckCommit : Chapter
 ch05PluckCommit =
     let
         mainUpdate =
-            Toy.replaceLine "- pulse version" "- pulse version\n- pulse ready" Toy.readmeBase
+            Toy.replaceLine "- q to quit" "- q to quit\n- r to restart" Toy.readmeBase
 
         c1Files =
-            Dict.insert "src/config.rs" (Toy.replaceLine "port: 3000" "port: 8080" Toy.configBase) Toy.baseFiles
+            Dict.insert "src/config.rs" (Toy.replaceLine "width: 20" "width: 30" Toy.configBase) Toy.baseFiles
 
         c2Files =
-            Dict.insert "src/format.rs" (Toy.replaceLine "{}ms" "{} ms" Toy.formatBase) c1Files
+            Dict.insert "src/render.rs" (Toy.replaceLine "{}pts" "{} pts" Toy.renderBase) c1Files
 
         c3Files =
-            Dict.insert "src/main.rs" (Toy.replaceLine "\"ok\"" "\"ok!\"" Toy.mainBase) c2Files
+            Dict.insert "src/main.rs" (Toy.replaceLine "\"SNAKE\"" "\"SNAKE!\"" Toy.mainBase) c2Files
 
         setup () =
             let
                 c0 =
-                    Toy.mkJjCommit { changeSeed = "c5:base", parents = [], description = "Initial pulse CLI", files = Toy.baseFiles, immutable = True, timestamp = 1 }
+                    Toy.mkJjCommit { changeSeed = "c5:base", parents = [], description = "Initial snake game", files = Toy.baseFiles, immutable = True, timestamp = 1 }
 
                 m1 =
-                    Toy.mkJjCommit { changeSeed = "c5:main1", parents = [ c0.changeId ], description = "docs: list pulse ready command", files = Dict.insert "README.md" mainUpdate Toy.baseFiles, immutable = True, timestamp = 2 }
+                    Toy.mkJjCommit { changeSeed = "c5:main1", parents = [ c0.changeId ], description = "docs: list restart key", files = Dict.insert "README.md" mainUpdate Toy.baseFiles, immutable = True, timestamp = 2 }
 
                 a =
-                    Toy.mkJjCommit { changeSeed = "c5:a", parents = [ c0.changeId ], description = "Bump port to 8080", files = c1Files, immutable = False, timestamp = 3 }
+                    Toy.mkJjCommit { changeSeed = "c5:a", parents = [ c0.changeId ], description = "Widen board to 30", files = c1Files, immutable = False, timestamp = 3 }
 
                 b =
-                    Toy.mkJjCommit { changeSeed = "c5:b", parents = [ a.changeId ], description = "Add space in format_ms", files = c2Files, immutable = False, timestamp = 4 }
+                    Toy.mkJjCommit { changeSeed = "c5:b", parents = [ a.changeId ], description = "Add space in format_score", files = c2Files, immutable = False, timestamp = 4 }
 
                 c =
-                    Toy.mkJjCommit { changeSeed = "c5:c", parents = [ b.changeId ], description = "Add exclamation to health", files = c3Files, immutable = False, timestamp = 5 }
+                    Toy.mkJjCommit { changeSeed = "c5:c", parents = [ b.changeId ], description = "Add exclamation to banner", files = c3Files, immutable = False, timestamp = 5 }
             in
             InJj
                 (Toy.mkJjRepo
@@ -628,21 +628,21 @@ ch05PluckCommit =
     , act = Act2Rewriting
     , title = "Plucking a Single Commit"
     , subtitle = "Move one commit (-r) and watch its children stitch cleanly."
-    , story = "A teammate asks to land just the middle commit \"Add space in format_ms\" directly on top of main — without bringing \"Bump port\" along."
+    , story = "A friend asks to land just the middle commit \"Add space in format_score\" directly on top of main — without bringing \"Widen board\" along."
     , gitAside = "In Git, that means 3-argument git rebase --onto or duplicating the commit with git cherry-pick."
-    , initialFile = "src/format.rs"
+    , initialFile = "src/render.rs"
     , setup = setup
     , steps =
         [ { id = "c5-log"
           , title = "Check the stack in jj log"
-          , instruction = "Spot the Change ID of \"Add space in format_ms\" sitting between A and C."
+          , instruction = "Spot the Change ID of \"Add space in format_score\" sitting between A and C."
           , exampleCmd = \_ -> "jj log"
           , check = \ctx -> ranPrefix "jj log" ctx
           }
         , { id = "c5-rebase"
           , title = "Pluck the middle commit onto main"
-          , instruction = "Use -r (single revision) to move only that commit onto main. Its child stitches onto \"Bump port\" automatically!"
-          , exampleCmd = \repo -> "jj rebase -r " ++ jjCommitIdByDesc "format_ms" repo ++ " -d main"
+          , instruction = "Use -r (single revision) to move only that commit onto main. Its child stitches onto \"Widen board\" automatically!"
+          , exampleCmd = \repo -> "jj rebase -r " ++ jjCommitIdByDesc "format_score" repo ++ " -d main"
           , check =
                 \ctx ->
                     case ctx.repo of
@@ -652,7 +652,7 @@ ch05PluckCommit =
                                     Dict.get "main" jj.bookmarks |> Maybe.withDefault ""
                             in
                             Dict.values jj.commits
-                                |> List.any (\c -> String.contains "format_ms" c.description && List.member mainId c.parents)
+                                |> List.any (\c -> String.contains "format_score" c.description && List.member mainId c.parents)
 
                         _ ->
                             False
@@ -666,27 +666,27 @@ ch06AbsorbFeedback : Chapter
 ch06AbsorbFeedback =
     let
         s1 =
-            Dict.insert "src/auth.rs" (Toy.replaceLine "token.starts_with(\"pls_\")" "token.starts_with(\"pk_\")" Toy.authBase) Toy.baseFiles
+            Dict.insert "src/snake.rs" (Toy.replaceLine "80" "60" Toy.snakeBase) Toy.baseFiles
 
         s2 =
-            Dict.insert "src/main.rs" (Toy.replaceLine "\"ok\"" "\"alive\"" Toy.mainBase) s1
+            Dict.insert "src/main.rs" (Toy.replaceLine "\"SNAKE\"" "\"SNAKE RS\"" Toy.mainBase) s1
 
         s3 =
-            Dict.insert "src/format.rs" (Toy.replaceLine "{}ms" "{} ms" Toy.formatBase) s2
+            Dict.insert "src/render.rs" (Toy.replaceLine "{}pts" "{} pts" Toy.renderBase) s2
 
         setup () =
             let
                 c0 =
-                    Toy.mkJjCommit { changeSeed = "c6:base", parents = [], description = "Initial pulse CLI", files = Toy.baseFiles, immutable = True, timestamp = 1 }
+                    Toy.mkJjCommit { changeSeed = "c6:base", parents = [], description = "Initial snake game", files = Toy.baseFiles, immutable = True, timestamp = 1 }
 
                 c1 =
-                    Toy.mkJjCommit { changeSeed = "c6:auth", parents = [ c0.changeId ], description = "feat: update token prefix", files = s1, immutable = False, timestamp = 2 }
+                    Toy.mkJjCommit { changeSeed = "c6:speed", parents = [ c0.changeId ], description = "feat: faster turbo speed", files = s1, immutable = False, timestamp = 2 }
 
                 c2 =
-                    Toy.mkJjCommit { changeSeed = "c6:api", parents = [ c1.changeId ], description = "feat: update health status", files = s2, immutable = False, timestamp = 3 }
+                    Toy.mkJjCommit { changeSeed = "c6:banner", parents = [ c1.changeId ], description = "feat: update title banner", files = s2, immutable = False, timestamp = 3 }
 
                 c3 =
-                    Toy.mkJjCommit { changeSeed = "c6:utils", parents = [ c2.changeId ], description = "feat: format durations", files = s3, immutable = False, timestamp = 4 }
+                    Toy.mkJjCommit { changeSeed = "c6:render", parents = [ c2.changeId ], description = "feat: format score label", files = s3, immutable = False, timestamp = 4 }
 
                 wc =
                     Toy.mkJjCommit { changeSeed = "c6:wc", parents = [ c3.changeId ], description = "", files = s3, immutable = False, timestamp = 5 }
@@ -706,28 +706,28 @@ ch06AbsorbFeedback =
     , act = Act2Rewriting
     , title = "Absorbing PR Feedback"
     , subtitle = "One command routes every review fix to the right commit."
-    , story = "A reviewer left 3 comments across your 3-commit stack: one in src/auth.rs, one in src/main.rs, and one in src/format.rs."
+    , story = "A reviewer left 3 comments across your 3-commit stack: one in src/snake.rs, one in src/main.rs, and one in src/render.rs."
     , gitAside = "In Git, you'd hunt down 3 SHAs, make 3 git commit --fixup commits, then run git rebase -i --autosquash."
-    , initialFile = "src/auth.rs"
+    , initialFile = "src/snake.rs"
     , setup = setup
     , steps =
-        [ { id = "c6-auth"
-          , title = "Fix review comment 1 (src/auth.rs)"
-          , instruction = "Change guest to anonymous right here in @."
-          , exampleCmd = \_ -> "sed -i 's/guest/anonymous/' src/auth.rs"
-          , check = \ctx -> jjAnyCommitContains "src/auth.rs" "anonymous" ctx.repo
+        [ { id = "c6-speed"
+          , title = "Fix review comment 1 (src/snake.rs)"
+          , instruction = "Change base speed 120 to 110 right here in @."
+          , exampleCmd = \_ -> "sed -i 's/120/110/' src/snake.rs"
+          , check = \ctx -> jjAnyCommitContains "src/snake.rs" "110" ctx.repo
           }
-        , { id = "c6-api"
+        , { id = "c6-banner"
           , title = "Fix review comment 2 (src/main.rs)"
-          , instruction = "Shorten \"401 unauthorized\" to \"unauthorized\"."
-          , exampleCmd = \_ -> "sed -i 's/401 unauthorized/unauthorized/' src/main.rs"
-          , check = \ctx -> jjAnyCommitContains "src/main.rs" "\"unauthorized\"" ctx.repo
+          , instruction = "Uppercase \"game over\" to \"GAME OVER\"."
+          , exampleCmd = \_ -> "sed -i 's/game over/GAME OVER/' src/main.rs"
+          , check = \ctx -> jjAnyCommitContains "src/main.rs" "GAME OVER" ctx.repo
           }
-        , { id = "c6-utils"
-          , title = "Fix review comment 3 (src/format.rs)"
-          , instruction = "Uppercase the log level in src/format.rs."
-          , exampleCmd = \_ -> "sed -i 's/level, msg/level.to_uppercase(), msg/' src/format.rs"
-          , check = \ctx -> jjAnyCommitContains "src/format.rs" "to_uppercase" ctx.repo
+        , { id = "c6-render"
+          , title = "Fix review comment 3 (src/render.rs)"
+          , instruction = "Change the snake head glyph from '@' to 'O'."
+          , exampleCmd = \_ -> "sed -i \"s/'@'/'O'/\" src/render.rs"
+          , check = \ctx -> jjAnyCommitContains "src/render.rs" "'O'" ctx.repo
           }
         , { id = "c6-absorb"
           , title = "Absorb all 3 fixes at once"
@@ -752,9 +752,9 @@ ch06AbsorbFeedback =
                                                        )
                                             )
                             in
-                            has "token prefix" "src/auth.rs" "anonymous"
-                                && has "health status" "src/main.rs" "\"unauthorized\""
-                                && has "format durations" "src/format.rs" "to_uppercase"
+                            has "turbo speed" "src/snake.rs" "110"
+                                && has "title banner" "src/main.rs" "GAME OVER"
+                                && has "score label" "src/render.rs" "'O'"
 
                         _ ->
                             False
@@ -774,27 +774,27 @@ ch07FirstClassConflicts : Chapter
 ch07FirstClassConflicts =
     let
         mainConfig =
-            Toy.replaceLine "port: 3000" "port: 4000" Toy.configBase
+            Toy.replaceLine "width: 20" "width: 24" Toy.configBase
 
         featConfig =
-            Toy.replaceLine "port: 3000" "port: 9000" Toy.configBase
+            Toy.replaceLine "width: 20" "width: 36" Toy.configBase
 
         feat2Main =
-            Toy.replaceLine "\"ok\"" "\"v2-ok\"" Toy.mainBase
+            Toy.replaceLine "\"SNAKE\"" "\"SNAKE v2\"" Toy.mainBase
 
         setup () =
             let
                 c0 =
-                    Toy.mkJjCommit { changeSeed = "c7:base", parents = [], description = "Initial pulse CLI", files = Toy.baseFiles, immutable = True, timestamp = 1 }
+                    Toy.mkJjCommit { changeSeed = "c7:base", parents = [], description = "Initial snake game", files = Toy.baseFiles, immutable = True, timestamp = 1 }
 
                 m1 =
-                    Toy.mkJjCommit { changeSeed = "c7:main", parents = [ c0.changeId ], description = "main: set port 4000", files = Dict.insert "src/config.rs" mainConfig Toy.baseFiles, immutable = True, timestamp = 2 }
+                    Toy.mkJjCommit { changeSeed = "c7:main", parents = [ c0.changeId ], description = "main: set width 24", files = Dict.insert "src/config.rs" mainConfig Toy.baseFiles, immutable = True, timestamp = 2 }
 
                 f1 =
-                    Toy.mkJjCommit { changeSeed = "c7:f1", parents = [ c0.changeId ], description = "feat 1: set port 9000", files = Dict.insert "src/config.rs" featConfig Toy.baseFiles, immutable = False, timestamp = 3 }
+                    Toy.mkJjCommit { changeSeed = "c7:f1", parents = [ c0.changeId ], description = "feat 1: set width 36", files = Dict.insert "src/config.rs" featConfig Toy.baseFiles, immutable = False, timestamp = 3 }
 
                 f2 =
-                    Toy.mkJjCommit { changeSeed = "c7:f2", parents = [ f1.changeId ], description = "feat 2: v2 health", files = Dict.insert "src/config.rs" featConfig Toy.baseFiles |> Dict.insert "src/main.rs" feat2Main, immutable = False, timestamp = 4 }
+                    Toy.mkJjCommit { changeSeed = "c7:f2", parents = [ f1.changeId ], description = "feat 2: v2 banner", files = Dict.insert "src/config.rs" featConfig Toy.baseFiles |> Dict.insert "src/main.rs" feat2Main, immutable = False, timestamp = 4 }
             in
             InJj
                 (Toy.mkJjRepo
@@ -811,7 +811,7 @@ ch07FirstClassConflicts =
     , act = Act3Superpowers
     , title = "First-Class Conflicts"
     , subtitle = "Rebases never fail — resolve conflicts on your own schedule."
-    , story = "Both main (port 4000) and feat 1 (port 9000) edited src/config.rs. Let's rebase the feat stack onto main and see what happens."
+    , story = "Both main (width 24) and feat 1 (width 36) edited src/config.rs. Let's rebase the feat stack onto main and see what happens."
     , gitAside = "In Git, a conflict halts rebase in detached HEAD limbo until you resolve or abort right now."
     , initialFile = "src/config.rs"
     , setup = setup
@@ -861,9 +861,9 @@ ch07FirstClassConflicts =
           }
         , { id = "c7-resolve"
           , title = "Resolve once — feat 2 clears automatically"
-          , instruction = "Edit src/config.rs directly in the editor (Ctrl+S to save) and set clean port 9090, or run the command below."
-          , exampleCmd = \_ -> "echo 'pub fn port() -> u16 { 9090 }' > src/config.rs"
-          , check = \ctx -> jjHasNoConflicts ctx.repo && jjAnyCommitContains "src/config.rs" "9090" ctx.repo
+          , instruction = "Edit src/config.rs directly in the editor (Ctrl+S to save) and set clean width 32, or run the command below."
+          , exampleCmd = \_ -> "echo 'pub fn width() -> usize { 32 }' > src/config.rs"
+          , check = \ctx -> jjHasNoConflicts ctx.repo && jjAnyCommitContains "src/config.rs" "32" ctx.repo
           }
         ]
     , recapNote = "Conflicts are just data inside commits. Resolve once in feat 1 and every descendant clears automatically."
@@ -873,38 +873,38 @@ ch07FirstClassConflicts =
 ch08Megamerge : Chapter
 ch08Megamerge =
     let
-        authNew =
-            Toy.replaceLine "\"guest\"" "\"viewer\"" Toy.authBase
+        speedNew =
+            Toy.replaceLine "80" "70" Toy.snakeBase
 
-        mainNew =
-            Toy.replaceLine "\"ok\"" "\"ok-metrics\"" Toy.mainBase
+        bannerNew =
+            Toy.replaceLine "\"SNAKE\"" "\"SNAKE+\"" Toy.mainBase
 
-        fmtNew =
-            Toy.replaceLine "{}ms" "{}ms (fast)" Toy.formatBase
+        renderNew =
+            Toy.replaceLine "{}pts" "{} pts" Toy.renderBase
 
         setup () =
             let
                 c0 =
-                    Toy.mkJjCommit { changeSeed = "c8:base", parents = [], description = "Initial pulse CLI", files = Toy.baseFiles, immutable = True, timestamp = 1 }
+                    Toy.mkJjCommit { changeSeed = "c8:base", parents = [], description = "Initial snake game", files = Toy.baseFiles, immutable = True, timestamp = 1 }
 
-                fAuth =
-                    Toy.mkJjCommit { changeSeed = "c8:auth", parents = [ c0.changeId ], description = "feat-auth: viewer role", files = Dict.insert "src/auth.rs" authNew Toy.baseFiles, immutable = False, timestamp = 2 }
+                fSpeed =
+                    Toy.mkJjCommit { changeSeed = "c8:speed", parents = [ c0.changeId ], description = "feat-speed: turbo 70ms", files = Dict.insert "src/snake.rs" speedNew Toy.baseFiles, immutable = False, timestamp = 2 }
 
-                fCli =
-                    Toy.mkJjCommit { changeSeed = "c8:api", parents = [ c0.changeId ], description = "feat-cli: ok-metrics", files = Dict.insert "src/main.rs" mainNew Toy.baseFiles, immutable = False, timestamp = 3 }
+                fBanner =
+                    Toy.mkJjCommit { changeSeed = "c8:banner", parents = [ c0.changeId ], description = "feat-banner: SNAKE+", files = Dict.insert "src/main.rs" bannerNew Toy.baseFiles, immutable = False, timestamp = 3 }
 
-                fFmt =
-                    Toy.mkJjCommit { changeSeed = "c8:utils", parents = [ c0.changeId ], description = "feat-fmt: fast suffix", files = Dict.insert "src/format.rs" fmtNew Toy.baseFiles, immutable = False, timestamp = 4 }
+                fRender =
+                    Toy.mkJjCommit { changeSeed = "c8:render", parents = [ c0.changeId ], description = "feat-render: score spacing", files = Dict.insert "src/render.rs" renderNew Toy.baseFiles, immutable = False, timestamp = 4 }
             in
             InJj
                 (Toy.mkJjRepo
-                    { commits = [ c0, fAuth, fCli, fFmt ]
-                    , workingCopyId = fAuth.changeId
+                    { commits = [ c0, fSpeed, fBanner, fRender ]
+                    , workingCopyId = fSpeed.changeId
                     , bookmarks =
                         [ ( "main", c0.changeId )
-                        , ( "auth", fAuth.changeId )
-                        , ( "cli", fCli.changeId )
-                        , ( "fmt", fFmt.changeId )
+                        , ( "speed", fSpeed.changeId )
+                        , ( "banner", fBanner.changeId )
+                        , ( "render", fRender.changeId )
                         ]
                     , remoteBookmarks = [ ( "main@origin", c0.changeId ) ]
                     , remoteUpstream = Nothing
@@ -916,15 +916,15 @@ ch08Megamerge =
     , act = Act3Superpowers
     , title = "The Megamerge"
     , subtitle = "Test 3 independent PRs together without tangling them."
-    , story = "You have three independent features (auth, cli, fmt) branched off main. Combine them temporarily in @ so you can run & test all three together."
+    , story = "You have three independent features (speed, banner, render) branched off main. Combine them temporarily in @ so you can playtest all three together."
     , gitAside = "In Git, octopus merges are painful to rewrite through. In jj, disposable megamerges are a daily superpower."
-    , initialFile = "src/auth.rs"
+    , initialFile = "src/snake.rs"
     , setup = setup
     , steps =
         [ { id = "c8-mega"
           , title = "Create a 3-parent megamerge"
-          , instruction = "Pass all three bookmarks to jj new. Now src/auth.rs, src/main.rs, and src/format.rs all reflect your in-flight features together."
-          , exampleCmd = \_ -> "jj new auth cli fmt"
+          , instruction = "Pass all three bookmarks to jj new. Now src/snake.rs, src/main.rs, and src/render.rs all reflect your in-flight features together."
+          , exampleCmd = \_ -> "jj new speed banner render"
           , check =
                 \ctx ->
                     case ctx.repo of
@@ -935,27 +935,27 @@ ch08Megamerge =
                             False
           }
         , { id = "c8-tweak"
-          , title = "Tweak src/auth.rs in the combined tree"
-          , instruction = "Rename viewer to member-viewer while testing all 3 features together."
-          , exampleCmd = \_ -> "sed -i 's/viewer/member-viewer/' src/auth.rs"
-          , check = \ctx -> jjAnyCommitContains "src/auth.rs" "member-viewer" ctx.repo
+          , title = "Tweak src/snake.rs in the combined tree"
+          , instruction = "Tune turbo speed from 70 to 65 while playtesting all 3 features together."
+          , exampleCmd = \_ -> "sed -i 's/70/65/' src/snake.rs"
+          , check = \ctx -> jjAnyCommitContains "src/snake.rs" "65" ctx.repo
           }
         , { id = "c8-squash"
-          , title = "Route the tweak back into auth"
-          , instruction = "Squash your change straight back into the auth branch — keeping cli and fmt completely separate."
-          , exampleCmd = \_ -> "jj squash --into auth"
+          , title = "Route the tweak back into speed"
+          , instruction = "Squash your change straight back into the speed branch — keeping banner and render completely separate."
+          , exampleCmd = \_ -> "jj squash --into speed"
           , check =
                 \ctx ->
                     case ctx.repo of
                         InJj jj ->
-                            Dict.get "auth" jj.bookmarks
+                            Dict.get "speed" jj.bookmarks
                                 |> Maybe.andThen (\id -> Dict.get id jj.commits)
-                                |> Maybe.andThen (\c -> Dict.get "src/auth.rs" c.files)
+                                |> Maybe.andThen (\c -> Dict.get "src/snake.rs" c.files)
                                 |> Maybe.map
                                     (\st ->
                                         case st of
                                             Clean txt ->
-                                                String.contains "member-viewer" txt
+                                                String.contains "65" txt
 
                                             _ ->
                                                 False
@@ -974,12 +974,12 @@ ch09TimeTravel : Chapter
 ch09TimeTravel =
     let
         featFiles =
-            Dict.insert "src/main.rs" (Toy.replaceLine "\"ok\"" "\"precious\"" Toy.mainBase) Toy.baseFiles
+            Dict.insert "src/main.rs" (Toy.replaceLine "\"SNAKE\"" "\"SUPER SNAKE\"" Toy.mainBase) Toy.baseFiles
 
         setup () =
             let
                 c0 =
-                    Toy.mkJjCommit { changeSeed = "c9:base", parents = [], description = "Initial pulse CLI", files = Toy.baseFiles, immutable = True, timestamp = 1 }
+                    Toy.mkJjCommit { changeSeed = "c9:base", parents = [], description = "Initial snake game", files = Toy.baseFiles, immutable = True, timestamp = 1 }
 
                 precious =
                     Toy.mkJjCommit { changeSeed = "c9:precious", parents = [ c0.changeId ], description = "Important feature work", files = featFiles, immutable = False, timestamp = 2 }
@@ -1032,7 +1032,7 @@ ch09TimeTravel =
                     case ctx.repo of
                         InJj jj ->
                             (jj.undoCursor /= Nothing || List.any (\op -> String.startsWith "restore" op.description) jj.opLog)
-                                && jjAnyCommitContains "src/main.rs" "precious" ctx.repo
+                                && jjAnyCommitContains "src/main.rs" "SUPER SNAKE" ctx.repo
 
                         _ ->
                             False
@@ -1049,8 +1049,8 @@ ch10Revsets =
             Dict.insert "src/config.rs"
                 (Conflict
                     { base = Toy.configBase
-                    , left = Toy.replaceLine "port: 3000" "port: 4000" Toy.configBase
-                    , right = Toy.replaceLine "port: 3000" "port: 9000" Toy.configBase
+                    , left = Toy.replaceLine "width: 20" "width: 24" Toy.configBase
+                    , right = Toy.replaceLine "width: 20" "width: 36" Toy.configBase
                     , leftLabel = "main"
                     , rightLabel = "exp"
                     }
@@ -1060,14 +1060,14 @@ ch10Revsets =
         setup () =
             let
                 c0 =
-                    Toy.mkJjCommit { changeSeed = "c10:base", parents = [], description = "Initial pulse CLI", files = Toy.baseFiles, immutable = True, timestamp = 1 }
+                    Toy.mkJjCommit { changeSeed = "c10:base", parents = [], description = "Initial snake game", files = Toy.baseFiles, immutable = True, timestamp = 1 }
 
                 realWork =
                     Toy.mkJjCommit
                         { changeSeed = "c10:real"
                         , parents = [ c0.changeId ]
-                        , description = "feat: add health banner"
-                        , files = Dict.insert "src/main.rs" (Toy.replaceLine "\"ok\"" "\"ok (v2)\"" Toy.mainBase) Toy.baseFiles
+                        , description = "feat: add v2 title banner"
+                        , files = Dict.insert "src/main.rs" (Toy.replaceLine "\"SNAKE\"" "\"SNAKE (v2)\"" Toy.mainBase) Toy.baseFiles
                         , immutable = False
                         , timestamp = 2
                         }
@@ -1139,7 +1139,7 @@ ch10Revsets =
                                     Dict.values jj.commits
                                         |> List.filter (\c -> not c.immutable && c.changeId /= jj.workingCopyId && Jj.isCommitEmpty c jj)
                             in
-                            List.isEmpty emptyNonWc && jjAnyCommitContains "src/main.rs" "ok (v2)" ctx.repo
+                            List.isEmpty emptyNonWc && jjAnyCommitContains "src/main.rs" "SNAKE (v2)" ctx.repo
 
                         _ ->
                             False
@@ -1159,21 +1159,21 @@ ch11BookmarksAndPush : Chapter
 ch11BookmarksAndPush =
     let
         upstreamReadme =
-            Toy.readmeBase ++ "\n\n## Rate Limits\nDefault 100 req/min."
+            Toy.readmeBase ++ "\n\n## Scoring\n10 pts per food item."
 
         featConfig =
-            Toy.replaceLine "rate_limit: 100" "rate_limit: 250" Toy.configBase
+            Toy.replaceLine "food_points: 10" "food_points: 25" Toy.configBase
 
         setup () =
             let
                 c0 =
-                    Toy.mkJjCommit { changeSeed = "c11:base", parents = [], description = "Initial pulse CLI", files = Toy.baseFiles, immutable = True, timestamp = 1 }
+                    Toy.mkJjCommit { changeSeed = "c11:base", parents = [], description = "Initial snake game", files = Toy.baseFiles, immutable = True, timestamp = 1 }
 
                 upstreamMain =
-                    Toy.mkJjCommit { changeSeed = "c11:upstream", parents = [ c0.changeId ], description = "docs: document rate limits", files = Dict.insert "README.md" upstreamReadme Toy.baseFiles, immutable = True, timestamp = 2 }
+                    Toy.mkJjCommit { changeSeed = "c11:upstream", parents = [ c0.changeId ], description = "docs: document scoring", files = Dict.insert "README.md" upstreamReadme Toy.baseFiles, immutable = True, timestamp = 2 }
 
                 localWork =
-                    Toy.mkJjCommit { changeSeed = "c11:local", parents = [ c0.changeId ], description = "feat: raise rate limit to 250", files = Dict.insert "src/config.rs" featConfig Toy.baseFiles, immutable = False, timestamp = 3 }
+                    Toy.mkJjCommit { changeSeed = "c11:local", parents = [ c0.changeId ], description = "feat: raise food points to 25", files = Dict.insert "src/config.rs" featConfig Toy.baseFiles, immutable = False, timestamp = 3 }
 
                 wc =
                     Toy.mkJjCommit { changeSeed = "c11:wc", parents = [ localWork.changeId ], description = "", files = Toy.baseFiles, immutable = False, timestamp = 4 }
@@ -1196,7 +1196,7 @@ ch11BookmarksAndPush =
 
                 baseGit =
                     Toy.mkGitRepo
-                        { commits = [ Toy.mkGitCommit "c11:g0" [] "Initial pulse CLI" Toy.baseFiles 1 ]
+                        { commits = [ Toy.mkGitCommit "c11:g0" [] "Initial snake game" Toy.baseFiles 1 ]
                         , branches = []
                         , remoteBranches = []
                         , remoteCommits = []
@@ -1215,7 +1215,7 @@ ch11BookmarksAndPush =
     , act = Act4Adoption
     , title = "Bookmarks, Fetch & Push"
     , subtitle = "Ship clean PRs to GitHub/GitLab teammates."
-    , story = "Your rate-limit commit is ready to share, and a teammate just pushed a docs update to origin. Fetch, rebase, attach a bookmark, and push."
+    , story = "Your scoring commit is ready to share, and a teammate just pushed a docs update to origin. Fetch, rebase, attach a bookmark, and push."
     , gitAside = "#1 Git-user gotcha: jj bookmarks do NOT auto-advance like Git branches. You move them explicitly (or let jj git push -c @- auto-name one)."
     , initialFile = "src/config.rs"
     , setup = setup
@@ -1235,7 +1235,7 @@ ch11BookmarksAndPush =
           }
         , { id = "c11-rebase"
           , title = "Rebase onto main@origin"
-          , instruction = "Move your rate-limit commit cleanly on top of the fetched main@origin."
+          , instruction = "Move your scoring commit cleanly on top of the fetched main@origin."
           , exampleCmd = \_ -> "jj rebase -s @- -d main@origin"
           , check =
                 \ctx ->
@@ -1248,7 +1248,7 @@ ch11BookmarksAndPush =
                                             Dict.get "main@origin" jj.remoteBookmarks |> Maybe.withDefault ""
                                     in
                                     Dict.values jj.commits
-                                        |> List.any (\c -> String.contains "rate limit" c.description && List.member remoteMain c.parents)
+                                        |> List.any (\c -> String.contains "food points" c.description && List.member remoteMain c.parents)
 
                                 Nothing ->
                                     False
@@ -1258,8 +1258,8 @@ ch11BookmarksAndPush =
           }
         , { id = "c11-bookmark"
           , title = "Attach a bookmark"
-          , instruction = "Name @- with feat/rate so origin knows what branch to create."
-          , exampleCmd = \_ -> "jj bookmark create feat/rate -r @-"
+          , instruction = "Name @- with feat/scoring so origin knows what branch to create."
+          , exampleCmd = \_ -> "jj bookmark create feat/scoring -r @-"
           , check =
                 \ctx ->
                     case ctx.repo of
@@ -1273,8 +1273,8 @@ ch11BookmarksAndPush =
           }
         , { id = "c11-push"
           , title = "Push to origin"
-          , instruction = "Push feat/rate to your simulated remote."
-          , exampleCmd = \_ -> "jj git push -b feat/rate"
+          , instruction = "Push feat/scoring to your simulated remote."
+          , exampleCmd = \_ -> "jj git push -b feat/scoring"
           , check =
                 \ctx ->
                     case ctx.repo of
@@ -1297,7 +1297,7 @@ ch12ZeroLockIn =
         setup () =
             let
                 c0 =
-                    Toy.mkJjCommit { changeSeed = "c12:base", parents = [], description = "Initial pulse CLI", files = Toy.baseFiles, immutable = True, timestamp = 1 }
+                    Toy.mkJjCommit { changeSeed = "c12:base", parents = [], description = "Initial snake game", files = Toy.baseFiles, immutable = True, timestamp = 1 }
 
                 wc =
                     Toy.mkJjCommit { changeSeed = "c12:wc", parents = [ c0.changeId ], description = "", files = Toy.baseFiles, immutable = False, timestamp = 2 }
@@ -1313,7 +1313,7 @@ ch12ZeroLockIn =
 
                 baseGit =
                     Toy.mkGitRepo
-                        { commits = [ Toy.mkGitCommit "c12:g0" [] "Initial pulse CLI" Toy.baseFiles 1 ]
+                        { commits = [ Toy.mkGitCommit "c12:g0" [] "Initial snake game" Toy.baseFiles 1 ]
                         , branches = []
                         , remoteBranches = []
                         , remoteCommits = []
@@ -1339,21 +1339,21 @@ ch12ZeroLockIn =
     , steps =
         [ { id = "c12-edit"
           , title = "Make one final edit"
-          , instruction = "Update src/main.rs's health check string directly in the editor (Ctrl+S) or run sed below."
-          , exampleCmd = \_ -> "sed -i 's/\"ok\"/\"ready\"/' src/main.rs"
-          , check = \ctx -> jjAnyCommitContains "src/main.rs" "ready" ctx.repo
+          , instruction = "Update the title banner in src/main.rs directly in the editor (Ctrl+S) or run sed below."
+          , exampleCmd = \_ -> "sed -i 's/\"SNAKE\"/\"SNAKE!\"/' src/main.rs"
+          , check = \ctx -> jjAnyCommitContains "src/main.rs" "SNAKE!" ctx.repo
           }
         , { id = "c12-commit"
           , title = "Commit with jj"
           , instruction = "Describe @ and advance to a new empty working copy in one step."
-          , exampleCmd = \_ -> "jj commit -m \"feat: return ready status\""
+          , exampleCmd = \_ -> "jj commit -m \"feat: hype title banner\""
           , check =
                 \ctx ->
                     case ctx.repo of
                         InColocated col ->
-                            jjAnyCommitContains "src/main.rs" "ready" ctx.repo
+                            jjAnyCommitContains "src/main.rs" "SNAKE!" ctx.repo
                                 && (col.jj
-                                        |> Maybe.map (\jj -> Dict.values jj.commits |> List.any (\c -> String.contains "ready status" c.description))
+                                        |> Maybe.map (\jj -> Dict.values jj.commits |> List.any (\c -> String.contains "hype title" c.description))
                                         |> Maybe.withDefault False
                                    )
 
@@ -1383,7 +1383,7 @@ ch12ZeroLockIn =
                         InColocated col ->
                             col.jjRemoved
                                 && ranPrefix "git log" ctx
-                                && (Dict.values col.git.commits |> List.any (\c -> String.contains "ready status" c.message))
+                                && (Dict.values col.git.commits |> List.any (\c -> String.contains "hype title" c.message))
 
                         _ ->
                             False
@@ -1410,13 +1410,13 @@ sandboxPresets =
             \() ->
                 let
                     c0 =
-                        Toy.mkJjCommit { changeSeed = "sb1:0", parents = [], description = "Initial pulse CLI", files = Toy.baseFiles, immutable = True, timestamp = 1 }
+                        Toy.mkJjCommit { changeSeed = "sb1:0", parents = [], description = "Initial snake game", files = Toy.baseFiles, immutable = True, timestamp = 1 }
 
                     c1 =
-                        Toy.mkJjCommit { changeSeed = "sb1:1", parents = [ c0.changeId ], description = "feat: port 8080", files = Dict.insert "src/config.rs" (Toy.replaceLine "3000" "8080" Toy.configBase) Toy.baseFiles, immutable = False, timestamp = 2 }
+                        Toy.mkJjCommit { changeSeed = "sb1:1", parents = [ c0.changeId ], description = "feat: widen board to 30", files = Dict.insert "src/config.rs" (Toy.replaceLine "width: 20" "width: 30" Toy.configBase) Toy.baseFiles, immutable = False, timestamp = 2 }
 
                     c2 =
-                        Toy.mkJjCommit { changeSeed = "sb1:2", parents = [ c1.changeId ], description = "feat: health v2", files = Dict.insert "src/config.rs" (Toy.replaceLine "3000" "8080" Toy.configBase) Toy.baseFiles |> Dict.insert "src/main.rs" (Toy.replaceLine "\"ok\"" "\"ok-v2\"" Toy.mainBase), immutable = False, timestamp = 3 }
+                        Toy.mkJjCommit { changeSeed = "sb1:2", parents = [ c1.changeId ], description = "feat: banner v2", files = Dict.insert "src/config.rs" (Toy.replaceLine "width: 20" "width: 30" Toy.configBase) Toy.baseFiles |> Dict.insert "src/main.rs" (Toy.replaceLine "\"SNAKE\"" "\"SNAKE v2\"" Toy.mainBase), immutable = False, timestamp = 3 }
 
                     wc =
                         Toy.mkJjCommit { changeSeed = "sb1:wc", parents = [ c2.changeId ], description = "", files = Toy.baseFiles, immutable = False, timestamp = 4 }
@@ -1443,16 +1443,16 @@ sandboxPresets =
             \() ->
                 let
                     c0 =
-                        Toy.mkJjCommit { changeSeed = "sb2:0", parents = [], description = "Initial pulse CLI", files = Toy.baseFiles, immutable = True, timestamp = 1 }
+                        Toy.mkJjCommit { changeSeed = "sb2:0", parents = [], description = "Initial snake game", files = Toy.baseFiles, immutable = True, timestamp = 1 }
 
                     m1 =
-                        Toy.mkJjCommit { changeSeed = "sb2:m", parents = [ c0.changeId ], description = "main: timeout 2000", files = Dict.insert "src/config.rs" (Toy.replaceLine "5000" "2000" Toy.configBase) Toy.baseFiles, immutable = True, timestamp = 2 }
+                        Toy.mkJjCommit { changeSeed = "sb2:m", parents = [ c0.changeId ], description = "main: width 24", files = Dict.insert "src/config.rs" (Toy.replaceLine "width: 20" "width: 24" Toy.configBase) Toy.baseFiles, immutable = True, timestamp = 2 }
 
                     fa =
-                        Toy.mkJjCommit { changeSeed = "sb2:a", parents = [ c0.changeId ], description = "feat-a: timeout 9000", files = Dict.insert "src/config.rs" (Toy.replaceLine "5000" "9000" Toy.configBase) Toy.baseFiles, immutable = False, timestamp = 3 }
+                        Toy.mkJjCommit { changeSeed = "sb2:a", parents = [ c0.changeId ], description = "feat-a: width 36", files = Dict.insert "src/config.rs" (Toy.replaceLine "width: 20" "width: 36" Toy.configBase) Toy.baseFiles, immutable = False, timestamp = 3 }
 
                     fb =
-                        Toy.mkJjCommit { changeSeed = "sb2:b", parents = [ c0.changeId ], description = "feat-b: health endpoint", files = Dict.insert "src/main.rs" (Toy.replaceLine "\"ok\"" "\"alive\"" Toy.mainBase) Toy.baseFiles, immutable = False, timestamp = 4 }
+                        Toy.mkJjCommit { changeSeed = "sb2:b", parents = [ c0.changeId ], description = "feat-b: snake banner", files = Dict.insert "src/main.rs" (Toy.replaceLine "\"SNAKE\"" "\"SNAKE+\"" Toy.mainBase) Toy.baseFiles, immutable = False, timestamp = 4 }
                 in
                 InJj
                     (Toy.mkJjRepo
@@ -1473,7 +1473,7 @@ sandboxPresets =
             \() ->
                 let
                     c0 =
-                        Toy.mkJjCommit { changeSeed = "sb3:0", parents = [], description = "Initial pulse CLI", files = Toy.baseFiles, immutable = True, timestamp = 1 }
+                        Toy.mkJjCommit { changeSeed = "sb3:0", parents = [], description = "Initial snake game", files = Toy.baseFiles, immutable = True, timestamp = 1 }
 
                     wc =
                         Toy.mkJjCommit { changeSeed = "sb3:wc", parents = [ c0.changeId ], description = "", files = Toy.baseFiles, immutable = False, timestamp = 2 }
@@ -1489,7 +1489,7 @@ sandboxPresets =
 
                     baseGit =
                         Toy.mkGitRepo
-                            { commits = [ Toy.mkGitCommit "sb3:g0" [] "Initial pulse CLI" Toy.baseFiles 1 ]
+                            { commits = [ Toy.mkGitCommit "sb3:g0" [] "Initial snake game" Toy.baseFiles 1 ]
                             , branches = []
                             , remoteBranches = []
                             , remoteCommits = []
@@ -1512,10 +1512,10 @@ sandboxPresets =
             \() ->
                 let
                     c0 =
-                        Toy.mkGitCommit "sb4:0" [] "Initial pulse CLI" Toy.baseFiles 1
+                        Toy.mkGitCommit "sb4:0" [] "Initial snake game" Toy.baseFiles 1
 
                     c1 =
-                        Toy.mkGitCommit "sb4:1" [ c0.id ] "feat: bump port" (Dict.insert "src/config.rs" (Toy.replaceLine "3000" "8080" Toy.configBase) Toy.baseFiles) 2
+                        Toy.mkGitCommit "sb4:1" [ c0.id ] "feat: widen board" (Dict.insert "src/config.rs" (Toy.replaceLine "width: 20" "width: 30" Toy.configBase) Toy.baseFiles) 2
                 in
                 InGit
                     (Toy.mkGitRepo

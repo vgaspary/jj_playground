@@ -26,12 +26,12 @@ promptForState state =
             "git (" ++ Git.headLabel git ++ ") $"
 
         InJj _ ->
-            "dev@jj:~/pulse$"
+            "dev@jj:~/snake$"
 
         InColocated col ->
             case col.jj of
                 Just _ ->
-                    "dev@jj+git:~/pulse$"
+                    "dev@jj+git:~/snake$"
 
                 Nothing ->
                     "git (" ++ Git.headLabel col.git ++ ") $"
@@ -126,7 +126,7 @@ viewVsCodeWindow cfg =
     in
     Html.section [ Attr.class "vscode-float", Attr.attribute "aria-label" "VS Code workbench" ]
         [ header [ Attr.class "vsc-titlebar" ]
-            [ span [ Attr.class "vsc-title-text" ] [ text "pulse — Visual Studio Code" ]
+            [ span [ Attr.class "vsc-title-text" ] [ text "snake — Visual Studio Code" ]
             , if cfg.isSandbox then
                 button [ Attr.class "vsc-title-action", Evt.onClick ExitSandbox ] [ text "← chapters" ]
 
@@ -136,7 +136,7 @@ viewVsCodeWindow cfg =
         , div [ Attr.class "vsc-body" ]
             [ Html.aside [ Attr.class "vsc-sidebar" ]
                 [ div [ Attr.class "vsc-sb-head" ] [ text "Explorer" ]
-                , div [ Attr.class "vsc-folder-row" ] [ text "▾ PULSE" ]
+                , div [ Attr.class "vsc-folder-row" ] [ text "▾ SNAKE" ]
                 , viewExplorerFiles cfg.activeFile (cfg.describeBuffer == Nothing && cfg.selectedCommit == Nothing) modifiedFiles conflictFiles fileList
                 , viewSidebarLog cfg.repoState cfg.selectedCommit
                 ]
@@ -895,7 +895,7 @@ renderStyledPrompt state =
         InJj _ ->
             [ span [ Attr.class "p-user" ] [ text "dev@jj" ]
             , text ":"
-            , span [ Attr.class "p-path" ] [ text "~/pulse" ]
+            , span [ Attr.class "p-path" ] [ text "~/snake" ]
             , text "$"
             ]
 
@@ -904,7 +904,7 @@ renderStyledPrompt state =
                 Just _ ->
                     [ span [ Attr.class "p-user" ] [ text "dev@jj+git" ]
                     , text ":"
-                    , span [ Attr.class "p-path" ] [ text "~/pulse" ]
+                    , span [ Attr.class "p-path" ] [ text "~/snake" ]
                     , text "$"
                     ]
 
@@ -1039,6 +1039,7 @@ rustTypes : Set.Set String
 rustTypes =
     Set.fromList
         [ "bool"
+        , "char"
         , "str"
         , "String"
         , "u8"
@@ -1107,6 +1108,17 @@ highlightRustLine line =
                         in
                         go after (span [ Attr.class "s-str" ] [ text strTok ] :: acc)
 
+                    else if c == '\'' then
+                        case rest of
+                            ch :: '\'' :: tail ->
+                                go tail (span [ Attr.class "s-str" ] [ text ("'" ++ String.fromChar ch ++ "'") ] :: acc)
+
+                            '\\' :: ch :: '\'' :: tail ->
+                                go tail (span [ Attr.class "s-str" ] [ text ("'\\" ++ String.fromChar ch ++ "'") ] :: acc)
+
+                            _ ->
+                                go rest (text "'" :: acc)
+
                     else if isIdentStart c then
                         let
                             ( word, after ) =
@@ -1143,6 +1155,7 @@ highlightRustLine line =
                                 takeWhile
                                     (\ch ->
                                         ch /= '"'
+                                            && ch /= '\''
                                             && ch /= '/'
                                             && not (isIdentStart ch)
                                             && not (Char.isDigit ch)

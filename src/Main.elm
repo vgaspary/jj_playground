@@ -196,6 +196,27 @@ update msg model =
             if ctrl && keyCode == 76 then
                 ( { model | termEntries = [], completionHints = [] }, Cmd.none )
 
+            else if ctrl && keyCode == 67 then
+                let
+                    promptStr =
+                        VsCode.promptForState model.repoState
+
+                    entry =
+                        { prompt = Just promptStr
+                        , command = Just (model.termInput ++ "^C")
+                        , lines = []
+                        , isError = False
+                        }
+                in
+                ( { model
+                    | termEntries = model.termEntries ++ [ entry ]
+                    , termInput = ""
+                    , historyIndex = Nothing
+                    , completionHints = []
+                  }
+                , scrollToBottom "terminal-output"
+                )
+
             else if keyCode == 13 then
                 runCommand model.termInput model
 

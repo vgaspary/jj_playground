@@ -699,18 +699,53 @@ candidatePool state preceding =
                 InJj _ ->
                     []
 
+        jjRefsIn jj =
+            let
+                prefixes =
+                    Jj.shortestPrefixes jj
+
+                shortChangeIds =
+                    Dict.keys jj.commits
+                        |> List.map
+                            (\cid ->
+                                let
+                                    len =
+                                        Dict.get cid prefixes |> Maybe.withDefault 1
+                                in
+                                String.left len cid
+                            )
+            in
+            Dict.keys jj.bookmarks ++ Dict.keys jj.remoteBookmarks ++ shortChangeIds
+
         jjRefs =
             case state of
                 InJj jj ->
-                    Dict.keys jj.bookmarks ++ Dict.keys jj.remoteBookmarks ++ (Dict.keys jj.commits |> List.map (String.left 4))
+                    jjRefsIn jj
 
                 InColocated col ->
-                    case col.jj of
-                        Just jj ->
-                            Dict.keys jj.bookmarks ++ Dict.keys jj.remoteBookmarks ++ (Dict.keys jj.commits |> List.map (String.left 4))
+                    col.jj |> Maybe.map jjRefsIn |> Maybe.withDefault []
 
-                        Nothing ->
-                            []
+                InGit _ ->
+                    []
+
+        jjBookmarks =
+            case state of
+                InJj jj ->
+                    Dict.keys jj.bookmarks
+
+                InColocated col ->
+                    col.jj |> Maybe.map (\jj -> Dict.keys jj.bookmarks) |> Maybe.withDefault []
+
+                InGit _ ->
+                    []
+
+        jjOpIds =
+            case state of
+                InJj jj ->
+                    List.map (\op -> String.left 8 op.opId) jj.opLog
+
+                InColocated col ->
+                    col.jj |> Maybe.map (\jj -> List.map (\op -> String.left 8 op.opId) jj.opLog) |> Maybe.withDefault []
 
                 InGit _ ->
                     []
@@ -723,16 +758,37 @@ candidatePool state preceding =
             [ "status", "diff", "log", "add", "commit", "switch", "checkout", "branch", "stash", "reset", "rebase", "cherry-pick", "reflog", "fetch", "push" ]
 
         [ "jj" ] ->
-            [ "log", "status", "diff", "describe", "new", "commit", "edit", "squash", "split", "rebase", "absorb", "abandon", "op", "undo", "bookmark", "git", "help" ]
+            [ "log", "status", "st", "diff", "show", "describe", "desc", "new", "commit", "ci", "edit", "prev", "next", "restore", "duplicate", "squash", "split", "rebase", "absorb", "abandon", "op", "undo", "bookmark", "git", "help" ]
 
         [ "jj", "op" ] ->
             [ "log", "restore" ]
 
+        [ "jj", "op", "restore" ] ->
+            jjOpIds
+
         [ "jj", "bookmark" ] ->
             [ "list", "create", "set", "move", "delete" ]
 
+        [ "jj", "bookmark", "set" ] ->
+            jjBookmarks
+
+        [ "jj", "bookmark", "move" ] ->
+            jjBookmarks
+
+        [ "jj", "bookmark", "delete" ] ->
+            jjBookmarks
+
         [ "jj", "git" ] ->
             [ "init", "fetch", "push" ]
+
+        [ "jj", "git", "push" ] ->
+            [ "-b", "-c", "--all", "--bookmark", "--change" ]
+
+        [ "jj", "git", "push", "-b" ] ->
+            jjBookmarks
+
+        [ "jj", "git", "push", "--bookmark" ] ->
+            jjBookmarks
 
         [ "cat" ] ->
             files
@@ -755,8 +811,47 @@ candidatePool state preceding =
         [ "jj", "edit" ] ->
             jjRefs
 
+        [ "jj", "new" ] ->
+            jjRefs ++ [ "-m" ]
+
+        [ "jj", "describe" ] ->
+            jjRefs ++ [ "-r", "-m" ]
+
+        [ "jj", "show" ] ->
+            jjRefs ++ [ "-r" ]
+
+        [ "jj", "diff" ] ->
+            [ "-r", "--stat", "--summary", "-s" ] ++ jjRefs
+
+        [ "jj", "log" ] ->
+            [ "-r", "-n", "--limit", "-p", "--patch" ]
+
+        [ "jj", "squash" ] ->
+            [ "--into", "-r", "-m" ] ++ files
+
+        [ "jj", "abandon" ] ->
+            jjRefs
+
+        [ "jj", "duplicate" ] ->
+            jjRefs ++ [ "-r" ]
+
+        [ "jj", "prev" ] ->
+            [ "--edit", "-e" ]
+
+        [ "jj", "next" ] ->
+            [ "--edit", "-e" ]
+
+        [ "jj", "restore" ] ->
+            files ++ [ "--from", "-f" ]
+
+        [ "jj", "restore", "--from" ] ->
+            jjRefs
+
+        [ "jj", "restore", "-f" ] ->
+            jjRefs
+
         [ "jj", "split" ] ->
-            files
+            files ++ [ "-r", "-m" ]
 
         [ "jj", "rebase" ] ->
             jjRefs ++ [ "-s", "-r", "-b", "-d" ]

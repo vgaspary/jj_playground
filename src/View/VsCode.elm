@@ -196,7 +196,7 @@ viewVsCodeWindow cfg =
 
                           else
                             text ""
-                        , span [ Attr.class "vsc-panel-hint" ] [ text "Ctrl+L clear · ↑/↓ history · Tab complete" ]
+                        , span [ Attr.class "vsc-panel-hint" ] [ text "Ctrl+C cancel · Ctrl+L clear · ↑/↓ history · Tab complete" ]
                         ]
                     , case cfg.centerTab of
                         TabTerminal ->
@@ -648,7 +648,7 @@ viewInlineTerminal cfg =
                     Decode.map3
                         (\code ctrl shift ->
                             ( TerminalKeyDown code ctrl shift
-                            , code == 9 || code == 13 || code == 38 || code == 40 || (ctrl && code == 76)
+                            , code == 9 || code == 13 || code == 38 || code == 40 || (ctrl && (code == 76 || code == 67))
                             )
                         )
                         (Decode.field "keyCode" Decode.int)
@@ -965,8 +965,130 @@ highlightLine file line =
         else
             [ text line ]
 
+    else if String.endsWith ".ts" file then
+        highlightTsLine line
+
     else
         [ text line ]
+
+
+tsKeywords : Set.Set String
+tsKeywords =
+    Set.fromList
+        [ "export"
+        , "import"
+        , "from"
+        , "function"
+        , "const"
+        , "let"
+        , "var"
+        , "return"
+        , "if"
+        , "else"
+        , "boolean"
+        , "string"
+        , "number"
+        , "true"
+        , "false"
+        , "void"
+        ]
+
+
+highlightTsLine : String -> List (Html Msg)
+highlightTsLine line =
+    let
+        isIdentStart c =
+            Char.isAlpha c || c == '_' || c == '$'
+
+        isIdentChar c =
+            Char.isAlphaNum c || c == '_' || c == '$'
+
+        takeString quote cs acc =
+            case cs of
+                [] ->
+                    ( String.fromList (List.reverse acc), [] )
+
+                '\\' :: next :: rest ->
+                    takeString quote rest (next :: '\\' :: acc)
+
+                c :: rest ->
+                    if c == quote then
+                        ( String.fromList (List.reverse (c :: acc)), rest )
+
+                    else
+                        takeString quote rest (c :: acc)
+
+        takeWhile pred cs acc =
+            case cs of
+                [] ->
+                    ( String.fromList (List.reverse acc), [] )
+
+                c :: rest ->
+                    if pred c then
+                        takeWhile pred rest (c :: acc)
+
+                    else
+                        ( String.fromList (List.reverse acc), cs )
+
+        go cs acc =
+            case cs of
+                [] ->
+                    List.reverse acc
+
+                '/' :: '/' :: _ ->
+                    let
+                        commentTxt =
+                            String.fromList cs
+                    in
+                    List.reverse (span [ Attr.class "s-comment" ] [ text commentTxt ] :: acc)
+
+                c :: rest ->
+                    if c == '"' || c == '\'' || c == '`' then
+                        let
+                            ( strTok, after ) =
+                                takeString c rest [ c ]
+                        in
+                        go after (span [ Attr.class "s-str" ] [ text strTok ] :: acc)
+
+                    else if isIdentStart c then
+                        let
+                            ( word, after ) =
+                                takeWhile isIdentChar rest [ c ]
+
+                            node =
+                                if Set.member word tsKeywords then
+                                    span [ Attr.class "s-kw" ] [ text word ]
+
+                                else
+                                    text word
+                        in
+                        go after (node :: acc)
+
+                    else if Char.isDigit c then
+                        let
+                            ( numTok, after ) =
+                                takeWhile (\ch -> Char.isDigit ch || ch == '.') rest [ c ]
+                        in
+                        go after (span [ Attr.class "s-num" ] [ text numTok ] :: acc)
+
+                    else
+                        let
+                            ( plainTok, after ) =
+                                takeWhile
+                                    (\ch ->
+                                        ch /= '"'
+                                            && ch /= '\''
+                                            && ch /= '`'
+                                            && ch /= '/'
+                                            && not (isIdentStart ch)
+                                            && not (Char.isDigit ch)
+                                    )
+                                    rest
+                                    [ c ]
+                        in
+                        go after (text plainTok :: acc)
+    in
+    go (String.toList line) []
 
 
 renderSpan : AnsiSpan -> Html Msg

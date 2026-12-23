@@ -69,6 +69,15 @@
         if ((e.ctrlKey || e.metaKey) && (e.key === "s" || e.key === "S")) {
           e.preventDefault();
         }
+        if (e.target && e.target.id === "code-editor-textarea" && e.key === "Tab") {
+          e.preventDefault();
+          var el = e.target;
+          var start = el.selectionStart;
+          var end = el.selectionEnd;
+          el.value = el.value.substring(0, start) + "  " + el.value.substring(end);
+          el.selectionStart = el.selectionEnd = start + 2;
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+        }
       });
 
       app.ports.copyToClipboard.subscribe(function (text) {

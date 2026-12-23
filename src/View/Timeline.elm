@@ -1,11 +1,11 @@
 module View.Timeline exposing (viewTimelineColumn)
 
 import Engine.Shell exposing (RepoState)
-import Html exposing (Html, button, code, div, h1, h2, main_, p, section, span, text)
+import Html exposing (Html, button, code, div, h1, main_, p, span, text)
 import Html.Attributes as Attr
 import Html.Events as Evt
 import Lessons.Catalog as Catalog
-import Lessons.Types exposing (Chapter, SandboxPreset, StoryStep, actLabel)
+import Lessons.Types exposing (Chapter, SandboxPreset, actLabel)
 import Set exposing (Set)
 import View.Types exposing (Msg(..), Theme(..))
 
@@ -30,13 +30,13 @@ viewTimelineColumn cfg =
                 Light ->
                     "[dark]"
     in
-    main_ [ Attr.class "timeline-col" ]
-        [ div [ Attr.class "tl-util-row mono" ]
-            [ span [ Attr.class "tl-brand" ] [ text "jj playground" ]
-            , div [ Attr.class "tl-util-links" ]
-                [ button [ Attr.class "tl-util-btn", Evt.onClick ToggleRosettaModal ] [ text "[git→jj]" ]
-                , button [ Attr.class "tl-util-btn", Evt.onClick (OpenSandbox "sandbox-jj-stack") ] [ text "[sandbox]" ]
-                , button [ Attr.class "tl-util-btn tl-theme-btn", Evt.onClick ToggleTheme ] [ text themeBtnLabel ]
+    main_ [ Attr.class "timeline-col mono" ]
+        [ div [ Attr.class "ck-util-row" ]
+            [ span [ Attr.class "ck-brand" ] [ text "jj playground" ]
+            , div [ Attr.class "ck-util-links" ]
+                [ button [ Attr.class "ck-util-btn", Evt.onClick ToggleRosettaModal ] [ text "[git→jj]" ]
+                , button [ Attr.class "ck-util-btn", Evt.onClick (OpenSandbox "sandbox-jj-stack") ] [ text "[sandbox]" ]
+                , button [ Attr.class "ck-util-btn ck-theme-btn", Evt.onClick ToggleTheme ] [ text themeBtnLabel ]
                 ]
             ]
         , case cfg.activeSandbox of
@@ -62,90 +62,11 @@ viewStoryTimeline :
     }
     -> Chapter
     -> Html Msg
-viewStoryTimeline cfg activeCh =
+viewStoryTimeline cfg ch =
     let
         totalChapters =
             List.length Catalog.allChapters
 
-        renderChapter ch =
-            let
-                isCurrent =
-                    ch.id == activeCh.id
-
-                isDone =
-                    Set.member ch.id cfg.completedChapters
-
-                isPast =
-                    ch.number < activeCh.number
-            in
-            if isCurrent then
-                renderActiveChapter cfg ch
-
-            else
-                div
-                    [ Attr.class
-                        ("tl-chapter"
-                            ++ (if isDone then
-                                    " is-done"
-
-                                else if isPast then
-                                    " is-past"
-
-                                else
-                                    " is-locked"
-                               )
-                        )
-                    , Attr.id ("chapter-" ++ ch.id)
-                    ]
-                    [ span [ Attr.class "tl-chapter-node" ] []
-                    , div [ Attr.class "tl-ch-compact" ]
-                        [ div []
-                            [ span [ Attr.class "tl-ch-kicker mono" ]
-                                [ text
-                                    ((if isDone then "✓ " else "")
-                                        ++ "Chapter "
-                                        ++ pad2 ch.number
-                                    )
-                                ]
-                            , div [ Attr.class "tl-ch-compact-title" ] [ text ch.title ]
-                            , div [ Attr.class "tl-ch-compact-sub" ] [ text ch.subtitle ]
-                            ]
-                        , button
-                            [ Attr.class "tl-jump-btn mono"
-                            , Evt.onClick (JumpToChapter ch.id)
-                            ]
-                            [ text "[jump]" ]
-                        ]
-                    ]
-    in
-    div []
-        [ div [ Attr.class "tl-top" ]
-            [ div [ Attr.class "tl-eyebrow mono" ]
-                [ text (actLabel activeCh.act ++ " · " ++ String.fromInt (Set.size cfg.completedChapters) ++ "/" ++ String.fromInt totalChapters ++ " done") ]
-            , h1 [ Attr.class "tl-hero" ] [ text "Learning jj, one real moment at a time." ]
-            , p [ Attr.class "tl-sub" ]
-                [ text "Work inside the VS Code window on the left. This timeline records every step as you go — scroll back anytime to revisit earlier commands or jump to any chapter." ]
-            ]
-        , div [ Attr.class "timeline" ]
-            (List.map renderChapter Catalog.allChapters)
-        ]
-
-
-renderActiveChapter :
-    { a
-        | repoState : RepoState
-        , completedSteps : Set String
-        , completedChapters : Set String
-        , copiedCmd : Maybe String
-    }
-    -> Chapter
-    -> Html Msg
-renderActiveChapter cfg ch =
-    let
-        stepCount =
-            List.length ch.steps
-
-        -- First step NOT yet completed is the active step
         firstOpenIdx =
             ch.steps
                 |> List.indexedMap Tuple.pair
@@ -156,140 +77,264 @@ renderActiveChapter cfg ch =
         allDone =
             firstOpenIdx == Nothing
 
-        nextChBtn =
-            case Catalog.nextChapterAfter ch.id of
-                Just next ->
-                    button [ Attr.class "tl-next-btn", Evt.onClick AdvanceToNextChapter ]
-                        [ text ("Continue to Chapter " ++ pad2 next.number ++ ": " ++ next.title ++ " →") ]
+        doneSteps =
+            ch.steps
+                |> List.indexedMap Tuple.pair
+                |> List.filter (\( _, s ) -> Set.member s.id cfg.completedSteps)
+
+        upcomingSteps =
+            case firstOpenIdx of
+                Just activeIdx ->
+                    ch.steps
+                        |> List.indexedMap Tuple.pair
+                        |> List.filter (\( i, s ) -> i > activeIdx && not (Set.member s.id cfg.completedSteps))
 
                 Nothing ->
-                    button [ Attr.class "tl-next-btn", Evt.onClick (OpenSandbox "sandbox-jj-stack") ]
-                        [ text "Open Free-Play Sandbox →" ]
+                    []
 
-        renderStep idx step =
+        activeStepBlock =
+            case firstOpenIdx of
+                Just activeIdx ->
+                    case List.drop activeIdx ch.steps |> List.head of
+                        Just step ->
+                            let
+                                cmd =
+                                    step.exampleCmd cfg.repoState
+
+                                isCopied =
+                                    cfg.copiedCmd == Just cmd
+                            in
+                            div [ Attr.class "ck-active-box", Attr.id ("step-" ++ step.id) ]
+                                [ div [ Attr.class "ck-active-title" ]
+                                    [ span [ Attr.class "ck-prompt-arrow" ] [ text "> " ]
+                                    , text step.title
+                                    ]
+                                , div [ Attr.class "ck-active-desc" ] [ text step.instruction ]
+                                , div [ Attr.class "ck-cmd" ]
+                                    [ code []
+                                        [ span [ Attr.class "ck-cmd-sigil" ] [ text "$ " ]
+                                        , text cmd
+                                        ]
+                                    , span [ Attr.class "ck-acts" ]
+                                        [ button
+                                            [ Attr.class ("ck-act-btn" ++ (if isCopied then " is-copied" else ""))
+                                            , Evt.onClick (CopyCommand cmd)
+                                            ]
+                                            [ text (if isCopied then "[copied]" else "[copy]") ]
+                                        , button
+                                            [ Attr.class "ck-act-btn"
+                                            , Evt.onClick (RunCommand cmd)
+                                            ]
+                                            [ text "[run]" ]
+                                        ]
+                                    ]
+                                ]
+
+                        Nothing ->
+                            text ""
+
+                Nothing ->
+                    let
+                        nextBtn =
+                            case Catalog.nextChapterAfter ch.id of
+                                Just next ->
+                                    button [ Attr.class "ck-next-btn", Evt.onClick AdvanceToNextChapter ]
+                                        [ text ("continue to chapter " ++ pad2 next.number ++ ": " ++ next.title ++ " →") ]
+
+                                Nothing ->
+                                    button [ Attr.class "ck-next-btn", Evt.onClick (OpenSandbox "sandbox-jj-stack") ]
+                                        [ text "open free-play sandbox →" ]
+                    in
+                    div [ Attr.class "ck-done-box", Attr.id ("chapter-done-" ++ ch.id) ]
+                        [ div [ Attr.class "ck-done-kicker" ] [ text "✓ chapter complete" ]
+                        , p [ Attr.class "ck-done-note" ] [ text ch.recapNote ]
+                        , nextBtn
+                        ]
+
+        nextLabelHtml =
+            case Catalog.nextChapterAfter ch.id of
+                Just next ->
+                    button [ Attr.class "ck-bar-next", Evt.onClick (JumpToChapter next.id) ]
+                        [ text ("next: " ++ pad2 next.number ++ " " ++ next.title ++ " →") ]
+
+                Nothing ->
+                    button [ Attr.class "ck-bar-next", Evt.onClick (OpenSandbox "sandbox-jj-stack") ]
+                        [ text "sandbox →" ]
+
+        renderSeg segCh =
             let
-                done =
-                    Set.member step.id cfg.completedSteps
+                isCur =
+                    segCh.id == ch.id
 
-                isActive =
-                    firstOpenIdx == Just idx
-
-                cmd =
-                    step.exampleCmd cfg.repoState
+                isDone =
+                    Set.member segCh.id cfg.completedChapters
             in
-            if done then
-                div [ Attr.class "tl-step is-done", Attr.id ("step-" ++ step.id) ]
-                    [ span [ Attr.class "tl-dot" ] []
-                    , div [ Attr.class "step-row-done" ]
-                        [ div [ Attr.class "sd-title" ] [ text ("✓ " ++ step.title) ]
-                        , div [ Attr.class "sd-cmd mono" ] [ text cmd ]
-                        ]
-                    ]
+            button
+                [ Attr.class
+                    ("ck-seg"
+                        ++ (if isCur then
+                                " is-cur"
 
-            else if isActive then
-                let
-                    isCopied =
-                        cfg.copiedCmd == Just cmd
-                in
-                div [ Attr.class "tl-step is-active", Attr.id ("step-" ++ step.id) ]
-                    [ span [ Attr.class "tl-dot" ] []
-                    , div [ Attr.class "step-card-active" ]
-                        [ div [ Attr.class "sca-kicker mono" ]
-                            [ text ("Step " ++ String.fromInt (idx + 1) ++ " of " ++ String.fromInt stepCount) ]
-                        , div [ Attr.class "sca-title" ] [ text step.title ]
-                        , div [ Attr.class "sca-desc" ] [ text step.instruction ]
-                        , div [ Attr.class "cmd-block mono" ]
-                            [ code [] [ text cmd ]
-                            , div [ Attr.class "cmd-btns" ]
-                                [ button [ Evt.onClick (CopyCommand cmd) ]
-                                    [ text (if isCopied then "copied!" else "copy") ]
-                                , button [ Evt.onClick (RunCommand cmd) ]
-                                    [ text "run" ]
-                                ]
-                            ]
-                        ]
-                    ]
+                            else if isDone then
+                                " is-done"
 
-            else
-                div [ Attr.class "tl-step", Attr.id ("step-" ++ step.id) ]
-                    [ span [ Attr.class "tl-dot" ] []
-                    , div [ Attr.class "step-upcoming-title" ] [ text step.title ]
-                    ]
-    in
-    div []
-        [ section
-            [ Attr.class ("tl-chapter is-current" ++ (if allDone then " is-done" else ""))
-            , Attr.id ("chapter-" ++ ch.id)
-            ]
-            [ span [ Attr.class "tl-chapter-node" ] []
-            , div [ Attr.class "tl-ch-meta" ]
-                [ span [ Attr.class "tl-ch-kicker mono" ] [ text ("Chapter " ++ pad2 ch.number) ]
-                , button [ Attr.class "rewind-btn mono", Evt.onClick RewindChapter ] [ text "[rewind]" ]
+                            else
+                                ""
+                           )
+                    )
+                , Attr.title (pad2 segCh.number ++ " " ++ segCh.title)
+                , Attr.attribute "aria-label" ("Jump to chapter " ++ String.fromInt segCh.number ++ ": " ++ segCh.title)
+                , Evt.onClick (JumpToChapter segCh.id)
                 ]
-            , h2 [ Attr.class "tl-ch-title" ] [ text ch.title ]
-            , p [ Attr.class "tl-ch-story" ] [ text ch.story ]
-            , p [ Attr.class "tl-ch-aside" ] [ text ch.gitAside ]
-            ]
-        , div [ Attr.class "tl-steps-group" ]
-            (List.indexedMap renderStep ch.steps
-                ++ (if allDone then
-                        [ div [ Attr.class "tl-step is-done", Attr.id ("chapter-done-" ++ ch.id) ]
-                            [ span [ Attr.class "tl-dot" ] []
-                            , div [ Attr.class "chapter-done-card" ]
-                                [ div [ Attr.class "cdc-kicker mono" ] [ text "Chapter complete" ]
-                                , p [ Attr.class "cdc-note" ] [ text ch.recapNote ]
-                                , nextChBtn
-                                ]
-                            ]
-                        ]
+                []
+
+        renderIndexRow rowCh =
+            let
+                isCur =
+                    rowCh.id == ch.id
+
+                isDone =
+                    Set.member rowCh.id cfg.completedChapters
+
+                marker =
+                    if isDone then
+                        span [ Attr.class "ck-idx-box is-done" ] [ text "[x]" ]
+
+                    else if isCur then
+                        span [ Attr.class "ck-idx-box is-cur" ] [ text "[>]" ]
 
                     else
-                        []
-                   )
-            )
+                        span [ Attr.class "ck-idx-box" ] [ text "[ ]" ]
+            in
+            button
+                [ Attr.class
+                    ("ck-index-row"
+                        ++ (if isCur then
+                                " is-cur"
+
+                            else if isDone then
+                                " is-done"
+
+                            else
+                                ""
+                           )
+                    )
+                , Evt.onClick (JumpToChapter rowCh.id)
+                ]
+                [ marker
+                , span [ Attr.class "ck-idx-num" ] [ text (pad2 rowCh.number) ]
+                , span [ Attr.class "ck-idx-title" ] [ text rowCh.title ]
+                ]
+    in
+    div [ Attr.class "ck", Attr.id ("chapter-" ++ ch.id) ]
+        [ div [ Attr.class "ck-kicker-row" ]
+            [ span [ Attr.class "ck-kicker" ]
+                [ text
+                    ("chapter "
+                        ++ pad2 ch.number
+                        ++ " / "
+                        ++ String.fromInt totalChapters
+                        ++ " · "
+                        ++ actLabel ch.act
+                    )
+                ]
+            , button [ Attr.class "ck-util-btn", Evt.onClick RewindChapter ] [ text "[rewind]" ]
+            ]
+        , h1 [ Attr.class "ck-title" ] [ text ch.title ]
+        , p [ Attr.class "ck-story" ] [ text ch.story ]
+        , if List.isEmpty doneSteps then
+            text ""
+
+          else
+            div [ Attr.class "ck-list ck-done-list" ]
+                (List.map
+                    (\( _, step ) ->
+                        div [ Attr.class "ck-item done", Attr.id ("step-" ++ step.id) ]
+                            [ span [ Attr.class "ck-box" ] [ text "[x]" ]
+                            , span [ Attr.class "ck-done-text" ]
+                                [ text step.title
+                                , span [ Attr.class "ck-done-cmd" ] [ text (" · " ++ step.exampleCmd cfg.repoState) ]
+                                ]
+                            ]
+                    )
+                    doneSteps
+                )
+        , activeStepBlock
+        , if List.isEmpty upcomingSteps || allDone then
+            text ""
+
+          else
+            div [ Attr.class "ck-list ck-later-list" ]
+                (List.map
+                    (\( _, step ) ->
+                        div [ Attr.class "ck-item later", Attr.id ("step-" ++ step.id) ]
+                            [ span [ Attr.class "ck-box" ] [ text "[ ]" ]
+                            , span [] [ text step.title ]
+                            ]
+                    )
+                    upcomingSteps
+                )
+        , div [ Attr.class "ck-bar" ] (List.map renderSeg Catalog.allChapters)
+        , div [ Attr.class "ck-bar-label" ]
+            [ span [] [ text (pad2 ch.number ++ " " ++ ch.title) ]
+            , nextLabelHtml
+            ]
+        , div [ Attr.class "ck-aside" ]
+            [ span [ Attr.class "ck-aside-tag" ] [ text "git aside: " ]
+            , text ch.gitAside
+            ]
+        , div [ Attr.class "ck-index" ]
+            [ div [ Attr.class "ck-index-head" ] [ text "── chapters ──" ]
+            , div [ Attr.class "ck-index-list" ] (List.map renderIndexRow Catalog.allChapters)
+            ]
         ]
 
 
 viewSandboxTimeline : SandboxPreset -> Html Msg
 viewSandboxTimeline preset =
-    div []
-        [ div [ Attr.class "tl-top" ]
-            [ div [ Attr.class "tl-eyebrow mono" ] [ text ("Free-Play Sandbox · " ++ preset.modeLabel) ]
-            , h1 [ Attr.class "tl-hero" ] [ text preset.title ]
-            , p [ Attr.class "tl-sub" ] [ text preset.description ]
-            , button [ Attr.class "tl-back-link mono", Evt.onClick ExitSandbox ] [ text "← back to chapters" ]
+    div [ Attr.class "ck" ]
+        [ div [ Attr.class "ck-kicker-row" ]
+            [ span [ Attr.class "ck-kicker" ] [ text ("sandbox · " ++ preset.modeLabel) ]
+            , button [ Attr.class "ck-util-btn ck-back-btn", Evt.onClick ExitSandbox ] [ text "← back to chapters" ]
             ]
-        , div [ Attr.class "timeline" ]
-            (List.map
-                (\p ->
-                    div
-                        [ Attr.class ("tl-chapter" ++ (if p.id == preset.id then " is-current" else " is-locked")) ]
-                        [ span [ Attr.class "tl-chapter-node" ] []
-                        , div [ Attr.class "tl-ch-compact" ]
-                            [ div []
-                                [ span [ Attr.class "tl-ch-kicker mono" ] [ text p.modeLabel ]
-                                , div [ Attr.class "tl-ch-compact-title" ] [ text p.title ]
-                                , div [ Attr.class "tl-ch-compact-sub" ] [ text p.description ]
-                                ]
-                            , button [ Attr.class "tl-jump-btn mono", Evt.onClick (OpenSandbox p.id) ] [ text "[load]" ]
-                            ]
-                        ]
-                )
-                Catalog.sandboxPresets
-            )
-        , div [ Attr.class "sandbox-cmds mono" ]
-            [ div [ Attr.class "sc-head" ] [ text "Quick commands" ]
-            , div [ Attr.class "sc-list" ]
+        , h1 [ Attr.class "ck-title" ] [ text preset.title ]
+        , p [ Attr.class "ck-story" ] [ text preset.description ]
+        , div [ Attr.class "ck-active-box" ]
+            [ div [ Attr.class "ck-active-title" ] [ text "> Quick commands" ]
+            , div [ Attr.class "ck-quick-list" ]
                 (List.map
                     (\c ->
-                        button [ Attr.class "sc-btn", Evt.onClick (RunCommand c) ] [ text c ]
+                        button [ Attr.class "ck-quick-btn", Evt.onClick (RunCommand c) ]
+                            [ span [ Attr.class "ck-cmd-sigil" ] [ text "$ " ], text c ]
                     )
                     (if preset.modeLabel == "git" then
                         [ "git status", "git log --oneline --all", "git reflog" ]
 
                      else
-                        [ "jj log", "jj st", "jj log -r 'mutable()'", "jj op log", "jj undo" ]
+                        [ "jj st", "jj log", "jj log -r 'mutable()'", "jj op log", "jj undo" ]
                     )
+                )
+            ]
+        , div [ Attr.class "ck-index" ]
+            [ div [ Attr.class "ck-index-head" ] [ text "── presets ──" ]
+            , div [ Attr.class "ck-index-list" ]
+                (List.map
+                    (\p ->
+                        let
+                            isCur =
+                                p.id == preset.id
+                        in
+                        button
+                            [ Attr.class ("ck-index-row" ++ (if isCur then " is-cur" else ""))
+                            , Evt.onClick (OpenSandbox p.id)
+                            ]
+                            [ span [ Attr.class ("ck-idx-box" ++ (if isCur then " is-cur" else "")) ]
+                                [ text (if isCur then "[>]" else "[ ]") ]
+                            , span [ Attr.class "ck-idx-num" ] [ text p.modeLabel ]
+                            , span [ Attr.class "ck-idx-title" ] [ text p.title ]
+                            ]
+                    )
+                    Catalog.sandboxPresets
                 )
             ]
         ]

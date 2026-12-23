@@ -6,7 +6,7 @@ import Engine.Git as Git exposing (GitHead(..))
 import Engine.Jj as Jj
 import Engine.Merge as Merge
 import Engine.Shell as Shell exposing (RepoState(..))
-import Engine.Types exposing (AnsiColor(..), FileState(..), RepoMode(..), UiAction(..))
+import Engine.Types exposing (AnsiColor(..), DescribeMode(..), FileState(..), RepoMode(..), UiAction(..))
 import Json.Encode as Encode
 import Lessons.Catalog as Catalog
 import Lessons.ToyRepo as Toy
@@ -88,6 +88,7 @@ allTests =
         ++ shellSedAndColorTests
         ++ gitUnitTests
         ++ jjUnitTests
+        ++ overnightFeatureTests
         ++ colocatedUnitTests
         ++ List.concatMap verifyChapterPlaythrough Catalog.allChapters
 
@@ -658,6 +659,371 @@ unwrapJj st =
 
         _ ->
             Toy.mkJjRepo { commits = [], workingCopyId = "", bookmarks = [], remoteBookmarks = [], remoteUpstream = Nothing }
+
+
+overnightFeatureTests : List TestResult
+overnightFeatureTests =
+    let
+        -- Split tests using Chapter 4 setup (mixed commit with config.json + utils.ts)
+        ch4Repo =
+            Catalog.chapterById "split-commit"
+                |> Maybe.map (\ch -> ch.setup ())
+                |> Maybe.withDefault (InJj (unwrapJj (InGit (Toy.mkGitRepo { commits = [], branches = [], remoteBranches = [], remoteCommits = [], head = Detached "" }))))
+
+        ( _, bareSplitRes ) =
+            Shell.executeLine "jj split" ch4Repo
+
+        okBareSplitTui =
+            not bareSplitRes.isError
+                && List.any
+                    (\act ->
+                        case act of
+                            OpenSplitTui info ->
+                                List.length info.files == 2 && info.message == Nothing
+
+                            _ ->
+                                False
+                    )
+                    bareSplitRes.uiActions
+
+        ch4Jj =
+            unwrapJj ch4Repo
+
+        ( afterSplitNoMsg, splitNoMsgRes ) =
+            Jj.applySplit ch4Jj.workingCopyId [ "config.json" ] Nothing ch4Jj
+
+        okSplitNoMsgOpensEditor =
+            not splitNoMsgRes.isError
+                && Dict.size afterSplitNoMsg.commits == 3
+                && List.any
+                    (\act ->
+                        case act of
+                            OpenDescribeBuffer info ->
+                                info.mode == ModeDescribe && info.changeId == ch4Jj.workingCopyId
+
+                            _ ->
+                                False
+                    )
+                    splitNoMsgRes.uiActions
+
+        ( afterSplitWithMsg, splitWithMsgRes ) =
+            Jj.applySplit ch4Jj.workingCopyId [ "config.json" ] (Just "bump port") ch4Jj
+
+        okSplitWithMsgNoEditor =
+            not splitWithMsgRes.isError
+                && Dict.size afterSplitWithMsg.commits == 3
+                && List.isEmpty splitWithMsgRes.uiActions
+
+        ( _, badSplitEmpty ) =
+            Jj.applySplit ch4Jj.workingCopyId [] Nothing ch4Jj
+
+        ( _, badSplitAll ) =
+            Jj.applySplit ch4Jj.workingCopyId [ "config.json", "utils.ts" ] Nothing ch4Jj
+
+        okSplitValidation =
+            badSplitEmpty.isError && badSplitAll.isError
+
+        -- jj split -r <rev> on an older commit
+        olderSplitSetup =
+            let
+                c0 =
+                    Toy.mkJjCommit { changeSeed = "sp:base", parents = [], description = "base", files = Toy.baseFiles, immutable = True, timestamp = 1 }
+
+                mixedFiles =
+                    Toy.baseFiles
+                        |> Dict.insert "config.json" (Toy.replaceLine "3000" "8080" Toy.configBase)
+                        |> Dict.insert "utils.ts" (Toy.replaceLine "ms}ms" "ms} ms" Toy.utilsBase)
+
+                c1 =
+                    Toy.mkJjCommit { changeSeed = "sp:mid", parents = [ c0.changeId ], description = "mixed", files = mixedFiles, immutable = False, timestamp = 2 }
+
+                wc =
+                    Toy.mkJjCommit { changeSeed = "sp:wc", parents = [ c1.changeId ], description = "top", files = mixedFiles, immutable = False, timestamp = 3 }
+            in
+            InJj
+                (Toy.mkJjRepo
+                    { commits = [ c0, c1, wc ]
+                    , workingCopyId = wc.changeId
+                    , bookmarks = [ ( "main", c0.changeId ), ( "mid", c1.changeId ) ]
+                    , remoteBookmarks = []
+                    , remoteUpstream = Nothing
+                    }
+                )
+
+        ( afterOlderSplit, olderSplitRes ) =
+            Shell.executeLine "jj split -r mid config.json -m \"first part\"" olderSplitSetup
+
+        okSplitOlderRev =
+            not olderSplitRes.isError
+                && Dict.size (unwrapJj afterOlderSplit).commits == 4
+
+        -- Bare jj commit + applyCommitWithDescription
+        ch1Repo =
+            Catalog.chapterById "fresh-clone"
+                |> Maybe.map (\ch -> ch.setup ())
+                |> Maybe.withDefault ch4Repo
+
+        ( ch1Edited, _ ) =
+            Shell.executeLine "sed -i 's/3000/8080/' config.json" ch1Repo
+
+        ( _, bareCommitRes ) =
+            Shell.executeLine "jj commit" ch1Edited
+
+        okBareCommitOpensEditor =
+            not bareCommitRes.isError
+                && List.any
+                    (\act ->
+                        case act of
+                            OpenDescribeBuffer info ->
+                                info.mode == ModeCommit
+
+                            _ ->
+                                False
+                    )
+                    bareCommitRes.uiActions
+
+        ( afterApplyCommit, applyCommitRes ) =
+            Jj.applyCommitWithDescription "bind 8080\n\nJJ: ignored line\nJJ: M config.json" (unwrapJj ch1Edited)
+
+        okApplyCommit =
+            not applyCommitRes.isError
+                && (Jj.workingCopyCommit afterApplyCommit
+                        |> Maybe.map
+                            (\wc ->
+                                Jj.isCommitEmpty wc afterApplyCommit
+                                    && (List.head wc.parents
+                                            |> Maybe.andThen (\p -> Dict.get p afterApplyCommit.commits)
+                                            |> Maybe.map (\pc -> pc.description == "bind 8080")
+                                            |> Maybe.withDefault False
+                                       )
+                            )
+                        |> Maybe.withDefault False
+                   )
+
+        -- jj show & jj diff --stat
+        ( _, showRes ) =
+            Shell.executeLine "jj show" ch1Edited
+
+        showText =
+            linesToText showRes.output
+
+        okShow =
+            not showRes.isError
+                && String.contains "Change ID:" showText
+                && String.contains "8080" showText
+
+        ( _, statRes ) =
+            Shell.executeLine "jj diff --stat" ch1Edited
+
+        statText =
+            linesToText statRes.output
+
+        okDiffStat =
+            not statRes.isError
+                && String.contains "M config.json" statText
+                && String.contains "1 file(s) changed" statText
+                && not (String.contains "@@" statText)
+
+        -- jj log -n 2 & jj log -p & jj op log -n 2
+        ch3Repo =
+            Catalog.chapterById "edit-older-commit"
+                |> Maybe.map (\ch -> ch.setup ())
+                |> Maybe.withDefault ch4Repo
+
+        ( _, logLimitRes ) =
+            Shell.executeLine "jj log -n 2" ch3Repo
+
+        okLogLimit =
+            not logLimitRes.isError && List.length logLimitRes.output == 4
+
+        ( _, logPatchRes ) =
+            Shell.executeLine "jj log -p -n 1" ch1Edited
+
+        logPatchText =
+            linesToText logPatchRes.output
+
+        okLogPatch =
+            not logPatchRes.isError
+                && String.contains "config.json" logPatchText
+                && String.contains "+  \"port\": 8080" logPatchText
+
+        ch3WithOps =
+            runSteps [ "jj prev --edit", "jj next --edit" ] ch3Repo
+
+        ( _, opLimitRes ) =
+            Shell.executeLine "jj op log -n 2" ch3WithOps
+
+        okOpLimit =
+            not opLimitRes.isError && List.length opLimitRes.output == 2
+
+        -- jj prev / next / --edit / immutable guard / multi-child error
+        ( afterPrevEdit, prevEditRes ) =
+            Shell.executeLine "jj prev --edit" ch3Repo
+
+        okPrevEdit =
+            not prevEditRes.isError
+                && (Jj.workingCopyCommit (unwrapJj afterPrevEdit)
+                        |> Maybe.map (\wc -> String.startsWith "B:" wc.description)
+                        |> Maybe.withDefault False
+                   )
+
+        ( afterNextEdit, nextEditRes ) =
+            Shell.executeLine "jj next --edit" afterPrevEdit
+
+        okNextEdit =
+            not nextEditRes.isError
+                && (Jj.workingCopyCommit (unwrapJj afterNextEdit)
+                        |> Maybe.map (\wc -> String.startsWith "C:" wc.description)
+                        |> Maybe.withDefault False
+                   )
+
+        ( _, prevImmRes ) =
+            Shell.executeLine "jj prev --edit 3" ch3Repo
+
+        okPrevImmutable =
+            prevImmRes.isError
+
+        ( afterPrevNew, prevNewRes ) =
+            Shell.executeLine "jj prev" ch3Repo
+
+        okPrevNew =
+            not prevNewRes.isError
+                && (let
+                        jj =
+                            unwrapJj afterPrevNew
+                    in
+                    Jj.workingCopyCommit jj
+                        |> Maybe.map
+                            (\wc ->
+                                Jj.isCommitEmpty wc jj
+                                    && (List.head wc.parents
+                                            |> Maybe.andThen (\p -> Dict.get p jj.commits)
+                                            |> Maybe.map (\pc -> String.startsWith "B:" pc.description)
+                                            |> Maybe.withDefault False
+                                       )
+                            )
+                        |> Maybe.withDefault False
+                   )
+
+        -- Multi-child jj next error
+        branchBase =
+            Toy.mkJjCommit { changeSeed = "nx:base", parents = [], description = "base", files = Toy.baseFiles, immutable = False, timestamp = 1 }
+
+        branchC1 =
+            Toy.mkJjCommit { changeSeed = "nx:c1", parents = [ branchBase.changeId ], description = "c1", files = Toy.baseFiles, immutable = False, timestamp = 2 }
+
+        branchC2 =
+            Toy.mkJjCommit { changeSeed = "nx:c2", parents = [ branchBase.changeId ], description = "c2", files = Toy.baseFiles, immutable = False, timestamp = 3 }
+
+        ambigRepo =
+            InJj
+                (Toy.mkJjRepo
+                    { commits = [ branchBase, branchC1, branchC2 ]
+                    , workingCopyId = branchBase.changeId
+                    , bookmarks = []
+                    , remoteBookmarks = []
+                    , remoteUpstream = Nothing
+                    }
+                )
+
+        ( _, ambigNextRes ) =
+            Shell.executeLine "jj next" ambigRepo
+
+        okAmbigNext =
+            ambigNextRes.isError
+
+        -- jj restore & jj restore --from
+        ( afterRestore, restoreRes ) =
+            Shell.executeLine "jj restore config.json" ch1Edited
+
+        okRestore =
+            not restoreRes.isError
+                && (Jj.workingCopyCommit (unwrapJj afterRestore)
+                        |> Maybe.andThen (\wc -> Dict.get "config.json" wc.files)
+                        |> Maybe.map
+                            (\st ->
+                                case st of
+                                    Clean txt ->
+                                        String.contains "3000" txt
+
+                                    _ ->
+                                        False
+                            )
+                        |> Maybe.withDefault False
+                   )
+
+        ( afterRestoreFrom, restoreFromRes ) =
+            Shell.executeLine "jj restore --from main auth.ts" ch3Repo
+
+        okRestoreFrom =
+            not restoreFromRes.isError
+                && (Jj.workingCopyCommit (unwrapJj afterRestoreFrom)
+                        |> Maybe.andThen (\wc -> Dict.get "auth.ts" wc.files)
+                        |> Maybe.map
+                            (\st ->
+                                case st of
+                                    Clean txt ->
+                                        not (String.contains "isAdmin" txt)
+
+                                    _ ->
+                                        False
+                            )
+                        |> Maybe.withDefault False
+                   )
+
+        -- jj duplicate
+        ( afterDup, dupRes ) =
+            Shell.executeLine "jj duplicate" ch1Edited
+
+        okDup =
+            not dupRes.isError
+                && (let
+                        jjOrig =
+                            unwrapJj ch1Edited
+
+                        jjDup =
+                            unwrapJj afterDup
+                    in
+                    Dict.size jjDup.commits == Dict.size jjOrig.commits + 1
+                   )
+
+        -- Shell.autocomplete tests
+        ( completedShow, _ ) =
+            Shell.autocomplete ch1Edited "jj sh"
+
+        ( _, opHints ) =
+            Shell.autocomplete ch3WithOps "jj op restore "
+
+        ( _, newHints ) =
+            Shell.autocomplete ch3Repo "jj new "
+
+        okAutocomplete =
+            completedShow == "jj show "
+                && not (List.isEmpty opHints)
+                && List.member "main" newHints
+    in
+    [ assert "jj split: bare command emits OpenSplitTui" okBareSplitTui "Did not emit OpenSplitTui"
+    , assert "jj split: applySplit without -m emits OpenDescribeBuffer" okSplitNoMsgOpensEditor "Expected ModeDescribe buffer after split"
+    , assert "jj split: applySplit with -m skips editor" okSplitWithMsgNoEditor "Unexpected uiActions when -m provided"
+    , assert "jj split: rejects empty or all-files selection" okSplitValidation "Invalid split selection was accepted"
+    , assert "jj split -r: splits an older commit cleanly" okSplitOlderRev "Older commit split failed"
+    , assert "jj commit: bare call emits OpenDescribeBuffer (ModeCommit)" okBareCommitOpensEditor "Expected ModeCommit buffer"
+    , assert "jj commit: applyCommitWithDescription strips JJ: and creates empty @" okApplyCommit "Commit editor flow failed"
+    , assert "jj show: outputs Change ID and diff content" okShow ("Unexpected show output:\n" ++ showText)
+    , assert "jj diff --stat: outputs file summary without hunks" okDiffStat ("Unexpected stat output:\n" ++ statText)
+    , assert "jj log -n 2: limits output to 2 commits" okLogLimit "Expected 4 lines (2 commits)"
+    , assert "jj log -p: includes patch diff lines" okLogPatch ("Unexpected log -p output:\n" ++ logPatchText)
+    , assert "jj op log -n 2: limits op entries to 2" okOpLimit "Expected 2 op log lines"
+    , assert "jj prev --edit: moves @ to parent commit B" okPrevEdit "Failed to move @ to B"
+    , assert "jj next --edit: moves @ back to child commit C" okNextEdit "Failed to move @ to C"
+    , assert "jj prev --edit: refuses immutable root commit" okPrevImmutable "Should reject immutable commit"
+    , assert "jj prev: creates new empty @ on parent commit" okPrevNew "Failed to create empty @ on parent"
+    , assert "jj next: errors when multiple children exist" okAmbigNext "Expected ambiguous child error"
+    , assert "jj restore: reverts config.json to parent content" okRestore "config.json was not restored"
+    , assert "jj restore --from: restores auth.ts from main" okRestoreFrom "auth.ts still contained isAdmin"
+    , assert "jj duplicate: creates a new commit copy" okDup "Commit count did not increase"
+    , assert "autocomplete: completes jj show, op IDs, and bookmarks" okAutocomplete ("show=" ++ completedShow)
+    ]
 
 
 colocatedUnitTests : List TestResult

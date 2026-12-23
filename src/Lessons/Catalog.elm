@@ -25,7 +25,7 @@ import Lessons.Types
 
 allChapters : List Chapter
 allChapters =
-    [ ch01FreshClone
+    [ ch01ColocateStart
     , ch02Interruption
     , ch03EditOlderCommit
     , ch04SplitCommit
@@ -35,8 +35,8 @@ allChapters =
     , ch08Megamerge
     , ch09TimeTravel
     , ch10Revsets
-    , ch11Colocated
-    , ch12BookmarksAndPush
+    , ch11BookmarksAndPush
+    , ch12ZeroLockIn
     ]
 
 
@@ -206,48 +206,59 @@ jjWcMatchesDesc needle state =
 -- ============================================================================
 
 
-ch01FreshClone : Chapter
-ch01FreshClone =
+ch01ColocateStart : Chapter
+ch01ColocateStart =
     let
         setup () =
             let
                 c0 =
-                    Toy.mkJjCommit { changeSeed = "c1:base", parents = [], description = "Initial pulse CLI", files = Toy.baseFiles, immutable = True, timestamp = 1 }
+                    Toy.mkGitCommit "c1:base" [] "Initial pulse CLI" Toy.baseFiles 1
 
-                wc =
-                    Toy.mkJjCommit { changeSeed = "c1:wc", parents = [ c0.changeId ], description = "", files = Toy.baseFiles, immutable = False, timestamp = 2 }
+                c1 =
+                    Toy.mkGitCommit "c1:c1" [ c0.id ] "Add token helper" (Dict.insert "src/auth.rs" (Toy.authBase ++ "\n// ready") Toy.baseFiles) 2
             in
-            InJj
-                (Toy.mkJjRepo
-                    { commits = [ c0, wc ]
-                    , workingCopyId = wc.changeId
-                    , bookmarks = [ ( "main", c0.changeId ) ]
-                    , remoteBookmarks = [ ( "main@origin", c0.changeId ) ]
-                    , remoteUpstream = Nothing
-                    }
-                )
+            InColocated
+                { git =
+                    Toy.mkGitRepo
+                        { commits = [ c0, c1 ]
+                        , branches = [ ( "main", c1.id ) ]
+                        , remoteBranches = [ ( "origin/main", c0.id ) ]
+                        , remoteCommits = []
+                        , head = Attached "main"
+                        }
+                , jj = Nothing
+                , gitSawLogAfterColocate = False
+                , jjRemoved = False
+                }
     in
-    { id = "fresh-clone"
+    { id = "colocate-start"
     , number = 1
     , act = Act1MentalModel
-    , title = "A Fresh Clone"
-    , subtitle = "Edit immediately — @ is already a commit."
-    , story = "You just cloned the pulse Rust CLI and opened src/config.rs. Port 3000 collides with another local service — it needs to be 8080."
-    , gitAside = "In Git, you'd pause right here: create a branch first, or edit on main and remember to branch later? Then stage, then commit. In jj, skip all of that."
+    , title = "Drop jj Into Your Git Repo"
+    , subtitle = "Layer jj onto .git — use both side by side with zero risk."
+    , story = "You're already inside a Git repo for the pulse Rust CLI (only .git/ exists). Drop jj right on top with --colocate, change port 3000 to 8080 in src/config.rs with no branch or staging area, and watch Git stay 100% in sync."
+    , gitAside = "In Git, you'd pause to create a branch, edit, git add, and git commit. With jj colocated beside .git/, you edit immediately — and git log still sees everything."
     , initialFile = "src/config.rs"
     , setup = setup
     , steps =
-        [ { id = "c1-edit"
+        [ { id = "c1-init"
+          , title = "Initialize colocated mode"
+          , instruction = "Create .jj/ right alongside .git/ — your existing commits and branches are imported automatically."
+          , exampleCmd = \_ -> "jj git init --colocate"
+          , check =
+                \ctx ->
+                    case ctx.repo of
+                        InColocated col ->
+                            col.jj /= Nothing
+
+                        _ ->
+                            False
+          }
+        , { id = "c1-edit"
           , title = "Edit src/config.rs"
           , instruction = "Change port 3000 to 8080 right in the editor (Ctrl+S to save) or in the terminal — no branch, no staging area."
           , exampleCmd = \_ -> "sed -i 's/3000/8080/' src/config.rs"
           , check = \ctx -> jjAnyCommitContains "src/config.rs" "8080" ctx.repo
-          }
-        , { id = "c1-diff"
-          , title = "Inspect the diff"
-          , instruction = "Your edit is already snapshotted inside commit @. Check it directly with jj diff."
-          , exampleCmd = \_ -> "jj diff"
-          , check = \ctx -> jjAnyCommitContains "src/config.rs" "8080" ctx.repo && ranPrefix "jj diff" ctx
           }
         , { id = "c1-st"
           , title = "Check status"
@@ -257,14 +268,32 @@ ch01FreshClone =
           }
         , { id = "c1-desc"
           , title = "Describe your change"
-          , instruction = "Give commit @ a clear message whenever you're ready."
+          , instruction = "Give commit @ a clear message (or run bare jj describe to open the editor)."
           , exampleCmd = \_ -> "jj describe -m \"bind port 8080\""
           , check =
                 \ctx ->
                     case ctx.repo of
-                        InJj jj ->
-                            Dict.values jj.commits
-                                |> List.any (\c -> not c.immutable && c.description /= "" && not (Jj.isCommitEmpty c jj))
+                        InColocated col ->
+                            col.jj
+                                |> Maybe.map
+                                    (\jj ->
+                                        Dict.values jj.commits
+                                            |> List.any (\c -> not c.immutable && c.description /= "" && not (Jj.isCommitEmpty c jj))
+                                    )
+                                |> Maybe.withDefault False
+
+                        _ ->
+                            False
+          }
+        , { id = "c1-gitlog"
+          , title = "Verify Git sees it live"
+          , instruction = "Run git log --oneline in the exact same repo — both tools share the same history."
+          , exampleCmd = \_ -> "git log --oneline"
+          , check =
+                \ctx ->
+                    case ctx.repo of
+                        InColocated col ->
+                            col.gitSawLogAfterColocate
 
                         _ ->
                             False
@@ -276,7 +305,7 @@ ch01FreshClone =
           , check = \ctx -> jjAnyCommitContains "src/config.rs" "8080" ctx.repo && jjWcIsEmpty ctx.repo
           }
         ]
-    , recapNote = "No branch created, nothing staged, nothing stashed. Every file save snapshots straight into @."
+    , recapNote = "No branch created, nothing staged, and Git saw your commit live. At the end of the course we'll even delete .jj/ to prove zero lock-in."
     }
 
 
@@ -1126,97 +1155,8 @@ ch10Revsets =
 -- ============================================================================
 
 
-ch11Colocated : Chapter
-ch11Colocated =
-    let
-        setup () =
-            let
-                c0 =
-                    Toy.mkGitCommit "c11:base" [] "Initial pulse CLI" Toy.baseFiles 1
-
-                c1 =
-                    Toy.mkGitCommit "c11:c1" [ c0.id ] "Add auth helper" (Dict.insert "src/auth.rs" (Toy.authBase ++ "\n// ready") Toy.baseFiles) 2
-            in
-            InColocated
-                { git =
-                    Toy.mkGitRepo
-                        { commits = [ c0, c1 ]
-                        , branches = [ ( "main", c1.id ) ]
-                        , remoteBranches = [ ( "origin/main", c0.id ) ]
-                        , remoteCommits = []
-                        , head = Attached "main"
-                        }
-                , jj = Nothing
-                , gitSawLogAfterColocate = False
-                , jjRemoved = False
-                }
-    in
-    { id = "colocated-repos"
-    , number = 11
-    , act = Act4Adoption
-    , title = "Colocated Repos"
-    , subtitle = "Adopt jj inside any existing Git repo with zero risk."
-    , story = "You're inside an ordinary Git repository (only .git/ exists). Layer jj right on top, commit with jj, and prove Git sees it instantly."
-    , gitAside = "Your teammates don't have to switch — and removing .jj/ always leaves a 100% clean standard Git repo behind."
-    , initialFile = "src/main.rs"
-    , setup = setup
-    , steps =
-        [ { id = "c11-init"
-          , title = "Initialize colocated mode"
-          , instruction = "Create .jj/ right alongside .git/."
-          , exampleCmd = \_ -> "jj git init --colocate"
-          , check =
-                \ctx ->
-                    case ctx.repo of
-                        InColocated col ->
-                            col.jj /= Nothing
-
-                        _ ->
-                            False
-          }
-        , { id = "c11-edit"
-          , title = "Make a small edit"
-          , instruction = "Update src/main.rs's health check string."
-          , exampleCmd = \_ -> "sed -i 's/\"ok\"/\"colocated-ok\"/' src/main.rs"
-          , check = \ctx -> jjAnyCommitContains "src/main.rs" "colocated-ok" ctx.repo
-          }
-        , { id = "c11-commit"
-          , title = "Commit using jj"
-          , instruction = "Describe @ and advance to a new empty working copy in one step."
-          , exampleCmd = \_ -> "jj commit -m \"feat: colocated check\""
-          , check =
-                \ctx ->
-                    case ctx.repo of
-                        InColocated col ->
-                            jjAnyCommitContains "src/main.rs" "colocated-ok" ctx.repo
-                                && (col.jj
-                                        |> Maybe.map (\jj -> Dict.values jj.commits |> List.any (\c -> String.contains "colocated" c.description))
-                                        |> Maybe.withDefault False
-                                   )
-
-                        _ ->
-                            False
-          }
-        , { id = "c11-gitlog"
-          , title = "Verify Git sees your jj commit"
-          , instruction = "Run git log --oneline in the exact same terminal."
-          , exampleCmd = \_ -> "git log --oneline"
-          , check =
-                \ctx ->
-                    case ctx.repo of
-                        InColocated col ->
-                            col.gitSawLogAfterColocate
-
-                        _ ->
-                            False
-          }
-        ]
-    , recapNote = "You can try jj on a real Git repo today. If you change your mind, rm -rf .jj reverts cleanly."
-    }
-
-
-ch12BookmarksAndPush : Chapter
-ch12BookmarksAndPush =
+ch11BookmarksAndPush : Chapter
+ch11BookmarksAndPush =
     let
         upstreamReadme =
             Toy.readmeBase ++ "\n\n## Rate Limits\nDefault 100 req/min."
@@ -1227,16 +1167,16 @@ ch12BookmarksAndPush =
         setup () =
             let
                 c0 =
-                    Toy.mkJjCommit { changeSeed = "c12:base", parents = [], description = "Initial pulse CLI", files = Toy.baseFiles, immutable = True, timestamp = 1 }
+                    Toy.mkJjCommit { changeSeed = "c11:base", parents = [], description = "Initial pulse CLI", files = Toy.baseFiles, immutable = True, timestamp = 1 }
 
                 upstreamMain =
-                    Toy.mkJjCommit { changeSeed = "c12:upstream", parents = [ c0.changeId ], description = "docs: document rate limits", files = Dict.insert "README.md" upstreamReadme Toy.baseFiles, immutable = True, timestamp = 2 }
+                    Toy.mkJjCommit { changeSeed = "c11:upstream", parents = [ c0.changeId ], description = "docs: document rate limits", files = Dict.insert "README.md" upstreamReadme Toy.baseFiles, immutable = True, timestamp = 2 }
 
                 localWork =
-                    Toy.mkJjCommit { changeSeed = "c12:local", parents = [ c0.changeId ], description = "feat: raise rate limit to 250", files = Dict.insert "src/config.rs" featConfig Toy.baseFiles, immutable = False, timestamp = 3 }
+                    Toy.mkJjCommit { changeSeed = "c11:local", parents = [ c0.changeId ], description = "feat: raise rate limit to 250", files = Dict.insert "src/config.rs" featConfig Toy.baseFiles, immutable = False, timestamp = 3 }
 
                 wc =
-                    Toy.mkJjCommit { changeSeed = "c12:wc", parents = [ localWork.changeId ], description = "", files = Toy.baseFiles, immutable = False, timestamp = 4 }
+                    Toy.mkJjCommit { changeSeed = "c11:wc", parents = [ localWork.changeId ], description = "", files = Toy.baseFiles, immutable = False, timestamp = 4 }
 
                 wcClean =
                     { wc | files = localWork.files }
@@ -1256,7 +1196,7 @@ ch12BookmarksAndPush =
 
                 baseGit =
                     Toy.mkGitRepo
-                        { commits = [ Toy.mkGitCommit "c12:g0" [] "Initial pulse CLI" Toy.baseFiles 1 ]
+                        { commits = [ Toy.mkGitCommit "c11:g0" [] "Initial pulse CLI" Toy.baseFiles 1 ]
                         , branches = []
                         , remoteBranches = []
                         , remoteCommits = []
@@ -1271,7 +1211,7 @@ ch12BookmarksAndPush =
                 }
     in
     { id = "bookmarks-and-push"
-    , number = 12
+    , number = 11
     , act = Act4Adoption
     , title = "Bookmarks, Fetch & Push"
     , subtitle = "Ship clean PRs to GitHub/GitLab teammates."
@@ -1280,7 +1220,7 @@ ch12BookmarksAndPush =
     , initialFile = "src/config.rs"
     , setup = setup
     , steps =
-        [ { id = "c12-fetch"
+        [ { id = "c11-fetch"
           , title = "Fetch upstream updates"
           , instruction = "Pull new commits into main@origin with jj git fetch."
           , exampleCmd = \_ -> "jj git fetch"
@@ -1293,7 +1233,7 @@ ch12BookmarksAndPush =
                         _ ->
                             False
           }
-        , { id = "c12-rebase"
+        , { id = "c11-rebase"
           , title = "Rebase onto main@origin"
           , instruction = "Move your rate-limit commit cleanly on top of the fetched main@origin."
           , exampleCmd = \_ -> "jj rebase -s @- -d main@origin"
@@ -1316,7 +1256,7 @@ ch12BookmarksAndPush =
                         _ ->
                             False
           }
-        , { id = "c12-bookmark"
+        , { id = "c11-bookmark"
           , title = "Attach a bookmark"
           , instruction = "Name @- with feat/rate so origin knows what branch to create."
           , exampleCmd = \_ -> "jj bookmark create feat/rate -r @-"
@@ -1331,7 +1271,7 @@ ch12BookmarksAndPush =
                         _ ->
                             False
           }
-        , { id = "c12-push"
+        , { id = "c11-push"
           , title = "Push to origin"
           , instruction = "Push feat/rate to your simulated remote."
           , exampleCmd = \_ -> "jj git push -b feat/rate"
@@ -1347,7 +1287,109 @@ ch12BookmarksAndPush =
                             False
           }
         ]
-    , recapNote = "You completed all 12 chapters! Jump into the Sandbox anytime to experiment freely."
+    , recapNote = "Your teammates only ever see clean standard Git branches on origin."
+    }
+
+
+ch12ZeroLockIn : Chapter
+ch12ZeroLockIn =
+    let
+        setup () =
+            let
+                c0 =
+                    Toy.mkJjCommit { changeSeed = "c12:base", parents = [], description = "Initial pulse CLI", files = Toy.baseFiles, immutable = True, timestamp = 1 }
+
+                wc =
+                    Toy.mkJjCommit { changeSeed = "c12:wc", parents = [ c0.changeId ], description = "", files = Toy.baseFiles, immutable = False, timestamp = 2 }
+
+                jjRepo =
+                    Toy.mkJjRepo
+                        { commits = [ c0, wc ]
+                        , workingCopyId = wc.changeId
+                        , bookmarks = [ ( "main", c0.changeId ) ]
+                        , remoteBookmarks = [ ( "main@origin", c0.changeId ) ]
+                        , remoteUpstream = Nothing
+                        }
+
+                baseGit =
+                    Toy.mkGitRepo
+                        { commits = [ Toy.mkGitCommit "c12:g0" [] "Initial pulse CLI" Toy.baseFiles 1 ]
+                        , branches = []
+                        , remoteBranches = []
+                        , remoteCommits = []
+                        , head = Detached ""
+                        }
+            in
+            InColocated
+                { git = Colocated.syncJjToGit baseGit jjRepo
+                , jj = Just jjRepo
+                , gitSawLogAfterColocate = False
+                , jjRemoved = False
+                }
+    in
+    { id = "zero-lock-in"
+    , number = 12
+    , act = Act4Adoption
+    , title = "Zero Lock-In: The Escape Hatch"
+    , subtitle = "Prove rm -rf .jj leaves your .git repository 100% intact."
+    , story = "You've used jj alongside Git across your whole workflow. Make one final commit with jj, delete .jj/ completely, and verify git log still has every commit untouched."
+    , gitAside = "Try jj on a real work repo tomorrow without convincing anyone first. Your .git/ directory is always standard Git."
+    , initialFile = "src/main.rs"
+    , setup = setup
+    , steps =
+        [ { id = "c12-edit"
+          , title = "Make one final edit"
+          , instruction = "Update src/main.rs's health check string directly in the editor (Ctrl+S) or run sed below."
+          , exampleCmd = \_ -> "sed -i 's/\"ok\"/\"ready\"/' src/main.rs"
+          , check = \ctx -> jjAnyCommitContains "src/main.rs" "ready" ctx.repo
+          }
+        , { id = "c12-commit"
+          , title = "Commit with jj"
+          , instruction = "Describe @ and advance to a new empty working copy in one step."
+          , exampleCmd = \_ -> "jj commit -m \"feat: return ready status\""
+          , check =
+                \ctx ->
+                    case ctx.repo of
+                        InColocated col ->
+                            jjAnyCommitContains "src/main.rs" "ready" ctx.repo
+                                && (col.jj
+                                        |> Maybe.map (\jj -> Dict.values jj.commits |> List.any (\c -> String.contains "ready status" c.description))
+                                        |> Maybe.withDefault False
+                                   )
+
+                        _ ->
+                            False
+          }
+        , { id = "c12-remove"
+          , title = "Delete .jj/ completely"
+          , instruction = "Remove the .jj/ directory just like you would if you decided to stop using jj."
+          , exampleCmd = \_ -> "rm -rf .jj"
+          , check =
+                \ctx ->
+                    case ctx.repo of
+                        InColocated col ->
+                            col.jjRemoved && col.jj == Nothing
+
+                        _ ->
+                            False
+          }
+        , { id = "c12-verify"
+          , title = "Verify Git kept everything"
+          , instruction = "Run git log --oneline — your commit made with jj is safely stored inside standard .git/."
+          , exampleCmd = \_ -> "git log --oneline"
+          , check =
+                \ctx ->
+                    case ctx.repo of
+                        InColocated col ->
+                            col.jjRemoved
+                                && ranPrefix "git log" ctx
+                                && (Dict.values col.git.commits |> List.any (\c -> String.contains "ready status" c.message))
+
+                        _ ->
+                            False
+          }
+        ]
+    , recapNote = "You completed all 12 chapters! .jj/ is gone and .git/ kept every single commit. Jump into the Sandbox anytime to experiment freely."
     }
 
 

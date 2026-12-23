@@ -489,7 +489,7 @@ cmdRm args state =
                     ( InColocated nextCol, res )
 
                 InJj _ ->
-                    ( state, errorLines "Can't remove .jj in a pure jj lesson. Try Act IV Lesson 11 for colocated repos!" )
+                    ( state, errorLines "Can't remove .jj in a pure jj lesson. Try Chapter 1 or Chapter 12 for colocated repos!" )
 
                 InGit _ ->
                     ( state, errorLines "No .jj directory in this Git repo." )

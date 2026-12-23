@@ -45,7 +45,7 @@ actDescription : Act -> String
 actDescription act =
     case act of
         Act1MentalModel ->
-            "No staging area, effortless interruptions, and direct editing of any commit."
+            "Colocate on top of Git, edit without staging, handle interruptions, and fix older commits."
 
         Act2Rewriting ->
             "Split, pluck, rebase, and absorb PR feedback without rebase anxiety."
@@ -54,7 +54,7 @@ actDescription act =
             "First-class conflicts, megamerges, atomic undo, and revset queries."
 
         Act4Adoption ->
-            "Zero-risk colocated repos, bookmarks, and syncing with Git teammates."
+            "Syncing bookmarks with Git remotes and proving zero lock-in with rm -rf .jj."
 
 
 type alias StepContext =

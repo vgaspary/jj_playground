@@ -757,11 +757,24 @@ overnightFeatureTests =
             not olderSplitRes.isError
                 && Dict.size (unwrapJj afterOlderSplit).commits == 4
 
-        -- Bare jj commit + applyCommitWithDescription
+        -- Bare jj commit + applyCommitWithDescription (pure jj fixture)
         ch1Repo =
-            Catalog.chapterById "fresh-clone"
-                |> Maybe.map (\ch -> ch.setup ())
-                |> Maybe.withDefault ch4Repo
+            let
+                c0 =
+                    Toy.mkJjCommit { changeSeed = "ci:base", parents = [], description = "Initial pulse CLI", files = Toy.baseFiles, immutable = True, timestamp = 1 }
+
+                wc =
+                    Toy.mkJjCommit { changeSeed = "ci:wc", parents = [ c0.changeId ], description = "", files = Toy.baseFiles, immutable = False, timestamp = 2 }
+            in
+            InJj
+                (Toy.mkJjRepo
+                    { commits = [ c0, wc ]
+                    , workingCopyId = wc.changeId
+                    , bookmarks = [ ( "main", c0.changeId ) ]
+                    , remoteBookmarks = [ ( "main@origin", c0.changeId ) ]
+                    , remoteUpstream = Nothing
+                    }
+                )
 
         ( ch1Edited, _ ) =
             Shell.executeLine "sed -i 's/3000/8080/' src/config.rs" ch1Repo

@@ -4,6 +4,7 @@ module Engine.Jj exposing
     , JjSnapshot
     , OpEntry
     , UpstreamState
+    , applyCommitWithDescription
     , applyDescription
     , applySplit
     , childrenOf
@@ -797,7 +798,7 @@ cmdHelp =
         , plain "  jj diff [-r <rev>]             Show diff for working copy or revision"
         , plain "  jj describe [-r <rev>] [-m msg]  Set description (opens editor if -m omitted)"
         , plain "  jj new [revs...] [-m msg]      Create a new commit (multi-parent megamerge supported)"
-        , plain "  jj commit -m msg               Describe @ and start a new empty @"
+        , plain "  jj commit [-m msg]             Describe @ and start a new empty @"
         , plain "  jj edit <rev>                  Point working copy (@) directly at <rev>"
         , plain "  jj squash [--into <rev>]       Move changes from @ into parent or target"
         , plain "  jj split [<files...>] [-m msg] Split commit into two commits"
@@ -1641,14 +1642,14 @@ cmdNew args repo =
 
                     else
                         []
+
+                prefixes =
+                    shortestPrefixes r3
             in
             ( r3
             , resultWithLines
-                ([ [ ansi Default "Working copy (@) now at: "
-                   , bold BrightMagenta (String.left 4 newChgId)
-                   , ansi Blue (" " ++ newCid)
-                   , ansi Green " (empty)"
-                   ]
+                ([ [ ansi Default "Working copy  (@) now at: " ]
+                    ++ formatCommitSummary r3 prefixes finalCommit (isCommitEmpty finalCommit r3) True
                  ]
                     ++ mergeNote
                     ++ conflictNote
@@ -1660,57 +1661,109 @@ cmdCommit : List String -> JjRepo -> ( JjRepo, CommandResult )
 cmdCommit args repo =
     let
         maybeMsg =
-            findFlagValue "-m" args
+            case findFlagValue "-m" args of
+                Just m ->
+                    Just m
+
+                Nothing ->
+                    findFlagValue "--message" args
     in
     case maybeMsg of
-        Nothing ->
-            ( repo, errorLines "Please supply a commit message with -m \"...\"." )
-
         Just msg ->
+            commitWorkingCopyWithMsg msg repo
+
+        Nothing ->
             case workingCopyCommit repo of
                 Nothing ->
                     ( repo, errorLines "No working copy commit." )
 
                 Just wc ->
-                    let
-                        ( descCid, r1 ) =
-                            nextCommitId (wc.changeId ++ ":ci") repo
+                    if wc.immutable then
+                        ( repo, errorLines ("Commit " ++ String.left 4 wc.changeId ++ " is immutable.") )
 
-                        updatedWc =
-                            { wc | description = msg, commitId = descCid }
+                    else
+                        let
+                            tpl =
+                                buildDescribeTemplate wc repo
+                        in
+                        ( repo
+                        , { output = [ [ dim ("Opening editor to commit " ++ tpl.shortId ++ " (Ctrl+S to save, Esc to cancel)...") ] ]
+                          , isError = False
+                          , uiActions =
+                                [ OpenDescribeBuffer
+                                    { changeId = wc.changeId
+                                    , shortId = tpl.shortId
+                                    , initialText = tpl.initialText
+                                    , mode = ModeCommit
+                                    }
+                                ]
+                          }
+                        )
 
-                        ( newChgId, r2 ) =
-                            nextChangeId ("after:" ++ wc.changeId) r1
 
-                        ( newCid, r3 ) =
-                            nextCommitId newChgId r2
+applyCommitWithDescription : String -> JjRepo -> ( JjRepo, CommandResult )
+applyCommitWithDescription rawText repo =
+    let
+        cleaned =
+            String.lines rawText
+                |> List.filter (\line -> not (String.startsWith "JJ:" line))
+                |> String.join "\n"
+                |> String.trim
+    in
+    commitWorkingCopyWithMsg cleaned repo
 
-                        newWc =
-                            { changeId = newChgId
-                            , commitId = newCid
-                            , parents = [ wc.changeId ]
-                            , description = ""
-                            , files = updatedWc.files
-                            , immutable = False
-                            , timestamp = r3.stepCounter
-                            }
 
-                        r4 =
-                            { r3
-                                | commits =
-                                    r3.commits
-                                        |> Dict.insert wc.changeId updatedWc
-                                        |> Dict.insert newChgId newWc
-                                , workingCopyId = newChgId
-                            }
-                                |> recordOp ("commit: " ++ msg)
-                    in
-                    ( r4
-                    , resultWithLines
-                        [ [ ansi Default "Committed: ", bold BrightMagenta (String.left 4 wc.changeId), ansi Default (" " ++ msg) ]
-                        , [ ansi Default "Working copy (@) now at: ", bold BrightMagenta (String.left 4 newChgId), ansi Green " (empty)" ]
-                        ]
-                    )
+commitWorkingCopyWithMsg : String -> JjRepo -> ( JjRepo, CommandResult )
+commitWorkingCopyWithMsg msg repo =
+    case workingCopyCommit repo of
+        Nothing ->
+            ( repo, errorLines "No working copy commit." )
+
+        Just wc ->
+            let
+                ( descCid, r1 ) =
+                    nextCommitId (wc.changeId ++ ":ci") repo
+
+                updatedWc =
+                    { wc | description = msg, commitId = descCid }
+
+                ( newChgId, r2 ) =
+                    nextChangeId ("after:" ++ wc.changeId) r1
+
+                ( newCid, r3 ) =
+                    nextCommitId newChgId r2
+
+                newWc =
+                    { changeId = newChgId
+                    , commitId = newCid
+                    , parents = [ wc.changeId ]
+                    , description = ""
+                    , files = updatedWc.files
+                    , immutable = False
+                    , timestamp = r3.stepCounter
+                    }
+
+                r4 =
+                    { r3
+                        | commits =
+                            r3.commits
+                                |> Dict.insert wc.changeId updatedWc
+                                |> Dict.insert newChgId newWc
+                        , workingCopyId = newChgId
+                    }
+                        |> recordOp ("commit: " ++ msg)
+
+                prefixes =
+                    shortestPrefixes r4
+            in
+            ( r4
+            , resultWithLines
+                [ [ ansi Default "Working copy  (@) now at: " ]
+                    ++ formatCommitSummary r4 prefixes newWc True True
+                , [ ansi Default "Parent commit (@-): " ]
+                    ++ formatCommitSummary r4 prefixes updatedWc (isCommitEmpty updatedWc r4) False
+                ]
+            )
 
 
 cmdEdit : List String -> JjRepo -> ( JjRepo, CommandResult )
@@ -1735,20 +1788,14 @@ cmdEdit args repo =
                                     r1 =
                                         { repo | workingCopyId = targetId }
                                             |> recordOp ("edit commit " ++ String.left 4 targetId)
+
+                                    prefixes =
+                                        shortestPrefixes r1
                                 in
                                 ( r1
                                 , resultWithLines
-                                    [ [ ansi Default "Working copy (@) now at: "
-                                      , bold BrightMagenta (String.left 4 targetId)
-                                      , ansi Blue (" " ++ c.commitId)
-                                      , ansi Default
-                                            (if c.description == "" then
-                                                " (no description set)"
-
-                                             else
-                                                " " ++ c.description
-                                            )
-                                      ]
+                                    [ [ ansi Default "Working copy  (@) now at: " ]
+                                        ++ formatCommitSummary r1 prefixes c (isCommitEmpty c r1) True
                                     ]
                                 )
 
@@ -1919,18 +1966,20 @@ squashInto src dst fileArgs maybeMsg repo =
 
         rebaseLines =
             if rebased > 0 then
-                [ [ ansi Cyan ("Rebased " ++ String.fromInt rebased ++ " descendant commits") ] ]
+                [ [ ansi Cyan ("Rebased " ++ String.fromInt rebased ++ " descendant commit(s).") ] ]
 
             else
                 []
+
+        prefixes =
+            shortestPrefixes r5
     in
     ( r5
     , resultWithLines
-        ([ [ ansi Green ("Squashed " ++ String.fromInt (List.length filesToMove) ++ " file(s) from ")
-           , bold BrightMagenta (String.left 4 src.changeId)
-           , ansi Default " into "
-           , bold BrightMagenta (String.left 4 dst.changeId)
-           ]
+        ([ [ ansi Green ("Squashed " ++ String.fromInt (List.length filesToMove) ++ " file(s) from ") ]
+            ++ formatChangeId prefixes src.changeId
+            ++ [ ansi Default " into " ]
+            ++ formatChangeId prefixes dst.changeId
          ]
             ++ rebaseLines
         )
@@ -2120,12 +2169,14 @@ applySplit targetId selectedFiles maybeMsg repo =
 
                             Nothing ->
                                 [ [ dim "Opening editor for first commit description (Ctrl+S to save, Esc to skip)..." ] ]
+                    prefixes =
+                        shortestPrefixes r4
                 in
                 ( r4
                 , { output =
                         [ [ ansi Green "Split into 2 commits:" ]
-                        , [ ansi Default "  First  : ", bold BrightMagenta (String.left 4 orig.changeId), ansi Default (" (" ++ String.join ", " validSelected ++ ")") ]
-                        , [ ansi Default "  Second : ", bold BrightMagenta (String.left 4 secondChgId), ansi Default " (remaining changes)" ]
+                        , [ ansi Default "  First  : " ] ++ formatChangeId prefixes orig.changeId ++ [ ansi Default (" (" ++ String.join ", " validSelected ++ ")") ]
+                        , [ ansi Default "  Second : " ] ++ formatChangeId prefixes secondChgId ++ [ ansi Default " (remaining changes)" ]
                         ]
                             ++ editorNote
                   , isError = False
@@ -2244,12 +2295,13 @@ rebaseSubtree srcCommit dstId repo =
 
             else
                 []
+        prefixes =
+            shortestPrefixes r4
     in
     ( r4
     , resultWithLines
-        ([ [ ansi Green ("Rebased " ++ String.fromInt (1 + descCount) ++ " commits onto ")
-           , bold BrightMagenta (String.left 4 dstId)
-           ]
+        ([ [ ansi Green ("Rebased " ++ String.fromInt (1 + descCount) ++ " commit(s) onto ") ]
+            ++ formatChangeId prefixes dstId
          ]
             ++ conflictMsg
         )
@@ -2347,10 +2399,16 @@ rebaseSingleCommit srcCommit dstId repo =
 
             else
                 [ [ ansi Cyan ("Rebased " ++ String.fromInt (List.length oldChildren) ++ " child commit(s) onto old parent.") ] ]
+        prefixes =
+            shortestPrefixes r3
     in
     ( r3
     , resultWithLines
-        ([ [ ansi Green "Rebased 1 commit (", bold BrightMagenta (String.left 4 srcCommit.changeId), ansi Green ") onto ", bold BrightMagenta (String.left 4 dstId) ] ]
+        ([ [ ansi Green "Rebased 1 commit (" ]
+            ++ formatChangeId prefixes srcCommit.changeId
+            ++ [ ansi Green ") onto " ]
+            ++ formatChangeId prefixes dstId
+         ]
             ++ stitchNote
         )
     )
@@ -2460,11 +2518,14 @@ cmdAbsorb repo =
                         else
                             recordOp ("absorb " ++ String.fromInt (List.length absorbed) ++ " file(s)") finalRepo
 
+                    prefixes =
+                        shortestPrefixes recorded
+
                     absorbedLines =
                         List.reverse absorbed
                             |> List.map
                                 (\( path, cid ) ->
-                                    [ ansi Green ("  ✓ " ++ path ++ " -> "), bold BrightMagenta (String.left 4 cid) ]
+                                    [ ansi Green ("  ✓ " ++ path ++ " -> ") ] ++ formatChangeId prefixes cid
                                 )
 
                     skippedLines =
@@ -2617,8 +2678,24 @@ cmdAbandon args repo =
 cmdOp : List String -> JjRepo -> ( JjRepo, CommandResult )
 cmdOp args repo =
     case args of
-        "log" :: _ ->
+        "log" :: rest ->
             let
+                maybeLimit =
+                    case findFlagValue "-n" rest of
+                        Just s ->
+                            String.toInt s
+
+                        Nothing ->
+                            findFlagValue "--limit" rest |> Maybe.andThen String.toInt
+
+                entries =
+                    case maybeLimit of
+                        Just n ->
+                            List.take (max 0 n) repo.opLog
+
+                        Nothing ->
+                            repo.opLog
+
                 lines =
                     List.indexedMap
                         (\idx entry ->
@@ -2631,12 +2708,12 @@ cmdOp args repo =
                                         ansi Default "○  "
                             in
                             [ marker
-                            , bold Blue (String.left 8 entry.opId)
+                            , bold BrightBlue (String.left 8 entry.opId)
                             , dim (String.dropLeft 8 entry.opId)
                             , ansi Default ("  " ++ entry.description)
                             ]
                         )
-                        repo.opLog
+                        entries
             in
             ( repo, resultWithLines lines )
 
@@ -2656,10 +2733,30 @@ cmdOp args repo =
                                 , remoteBookmarks = entry.snapshot.remoteBookmarks
                             }
                                 |> recordOp ("restore to operation " ++ String.left 8 entry.opId)
+
+                        prefixes =
+                            shortestPrefixes restored
+
+                        wcLines =
+                            case workingCopyCommit restored of
+                                Just wc ->
+                                    [ [ ansi Default "Working copy  (@) now at: " ]
+                                        ++ formatCommitSummary restored prefixes wc (isCommitEmpty wc restored) True
+                                    ]
+
+                                Nothing ->
+                                    []
                     in
                     ( restored
                     , resultWithLines
-                        [ [ ansi BrightGreen ("Restored repository to operation " ++ String.left 8 entry.opId ++ " (" ++ entry.description ++ ").") ] ]
+                        ([ [ ansi Default "Restored to operation: "
+                           , bold BrightBlue (String.left 8 entry.opId)
+                           , dim (String.dropLeft 8 entry.opId)
+                           , ansi Default ("  " ++ entry.description)
+                           ]
+                         ]
+                            ++ wcLines
+                        )
                     )
 
                 [] ->
@@ -2669,7 +2766,7 @@ cmdOp args repo =
                     ( repo, errorLines ("Operation prefix '" ++ opPrefix ++ "' is ambiguous.") )
 
         _ ->
-            ( repo, errorLines "usage: jj op log | jj op restore <op-id>" )
+            ( repo, errorLines "usage: jj op log [-n <N>] | jj op restore <op-id>" )
 
 
 cmdUndo : JjRepo -> ( JjRepo, CommandResult )
@@ -2706,12 +2803,31 @@ cmdUndo repo =
                         , remoteBookmarks = entry.snapshot.remoteBookmarks
                         , undoCursor = Just targetIdx
                     }
+
+                prefixes =
+                    shortestPrefixes restored
+
+                wcLines =
+                    case workingCopyCommit restored of
+                        Just wc ->
+                            [ [ ansi Default "Working copy  (@) now at: " ]
+                                ++ formatCommitSummary restored prefixes wc (isCommitEmpty wc restored) True
+                            ]
+
+                        Nothing ->
+                            []
             in
             ( restored
             , resultWithLines
-                [ [ ansi BrightGreen ("Undid operation: " ++ undone) ]
-                , [ dim ("Now at op " ++ String.left 8 entry.opId ++ " (" ++ entry.description ++ ").") ]
-                ]
+                ([ [ ansi Default "Undid operation: ", ansi Default undone ]
+                 , [ ansi Default "Restored to operation: "
+                   , bold BrightBlue (String.left 8 entry.opId)
+                   , dim (String.dropLeft 8 entry.opId)
+                   , ansi Default ("  " ++ entry.description)
+                   ]
+                 ]
+                    ++ wcLines
+                )
             )
 
 

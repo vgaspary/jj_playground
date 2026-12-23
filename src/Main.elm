@@ -7,7 +7,7 @@ import Engine.Colocated as Colocated
 import Engine.Git as Git
 import Engine.Jj as Jj
 import Engine.Shell as Shell exposing (RepoState(..))
-import Engine.Types exposing (AnsiColor(..), TodoItem, UiAction(..), ansi, fileToDisplayText)
+import Engine.Types exposing (AnsiColor(..), DescribeMode(..), TodoItem, UiAction(..), ansi, fileToDisplayText)
 import Html exposing (Html, div)
 import Html.Attributes as Attr
 import Json.Decode as Decode
@@ -733,14 +733,24 @@ applyDescribeBuffer buf model =
                 InJj jj ->
                     let
                         ( r, cr ) =
-                            Jj.applyDescription buf.changeId buf.draft jj
+                            case buf.mode of
+                                ModeDescribe ->
+                                    Jj.applyDescription buf.changeId buf.draft jj
+
+                                ModeCommit ->
+                                    Jj.applyCommitWithDescription buf.draft jj
                     in
                     ( InJj r, cr )
 
                 InColocated col ->
                     let
                         ( r, cr ) =
-                            Colocated.applyDescription buf.changeId buf.draft col
+                            case buf.mode of
+                                ModeDescribe ->
+                                    Colocated.applyDescription buf.changeId buf.draft col
+
+                                ModeCommit ->
+                                    Colocated.applyCommitWithDescription buf.draft col
                     in
                     ( InColocated r, cr )
 
@@ -769,10 +779,18 @@ applyDescribeBuffer buf model =
 cancelDescribeBuffer : Model -> ( Model, Cmd Msg )
 cancelDescribeBuffer model =
     let
+        cancelMsg =
+            case model.describeBuffer |> Maybe.map .mode of
+                Just ModeCommit ->
+                    "Commit cancelled."
+
+                _ ->
+                    "Description unchanged."
+
         entry =
             { prompt = Nothing
             , command = Nothing
-            , lines = [ [ Engine.Types.dim "Description unchanged." ] ]
+            , lines = [ [ Engine.Types.dim cancelMsg ] ]
             , isError = False
             }
     in

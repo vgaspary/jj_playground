@@ -1,5 +1,6 @@
 module Engine.Colocated exposing
     ( ColocatedRepo
+    , applyCommitWithDescription
     , applyDescription
     , initColocate
     , removeJjDir
@@ -336,6 +337,23 @@ applyDescription cid rawText col =
             let
                 ( nextJj, res ) =
                     Jj.applyDescription cid rawText jjRepo
+
+                nextGit =
+                    syncJjToGit col.git nextJj
+            in
+            ( { col | jj = Just nextJj, git = nextGit }, res )
+
+
+applyCommitWithDescription : String -> ColocatedRepo -> ( ColocatedRepo, CommandResult )
+applyCommitWithDescription rawText col =
+    case col.jj of
+        Nothing ->
+            ( col, errorLines "Not in a colocated jj repo." )
+
+        Just jjRepo ->
+            let
+                ( nextJj, res ) =
+                    Jj.applyCommitWithDescription rawText jjRepo
 
                 nextGit =
                     syncJjToGit col.git nextJj

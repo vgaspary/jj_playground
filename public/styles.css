@@ -184,11 +184,11 @@ html, body {
 
 .layout {
   display: grid;
-  grid-template-columns: minmax(600px, 57%) minmax(400px, 1fr);
+  grid-template-columns: minmax(650px, 59%) minmax(380px, 1fr);
   gap: 36px;
   padding: 20px 36px 20px 22px;
   align-items: start;
-  max-width: 1700px;
+  max-width: 1740px;
   margin: 0 auto;
 }
 
@@ -239,18 +239,33 @@ html, body {
 
 .vsc-body {
   display: grid;
-  grid-template-columns: 196px 1fr;
+  grid-template-columns: var(--vsc-sidebar-w, 264px) 4px minmax(0, 1fr);
   min-height: 0;
 }
 
 /* Explorer + live clickable jj log */
 .vsc-sidebar {
   background: var(--sidebar-bg);
-  border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
   user-select: none;
+}
+
+.vsc-sidebar-resizer {
+  cursor: col-resize;
+  background: transparent;
+  border-left: 1px solid var(--border);
+  transition: background 0.12s ease;
+  user-select: none;
+  touch-action: none;
+}
+
+.vsc-sidebar-resizer:hover,
+.vsc-sidebar-resizer.is-dragging {
+  background: var(--accent);
+  border-left-color: var(--accent);
 }
 
 .vsc-sb-head {
@@ -302,22 +317,26 @@ html, body {
   border-top: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  min-height: 150px;
-  max-height: 50%;
+  flex: 1;
+  min-height: 180px;
+  max-height: 62%;
+  min-width: 0;
 }
 
 .vsc-sb-log {
-  padding: 2px 6px 10px;
+  padding: 4px 8px 12px;
   font-size: 11px;
   line-height: 1.38;
   white-space: pre;
   overflow: auto;
+  min-width: 0;
   user-select: text;
 }
 
 .vsc-log-row {
   display: block;
-  width: 100%;
+  width: max-content;
+  min-width: 100%;
   text-align: left;
   background: none;
   border: none;

@@ -99,6 +99,30 @@
           localStorage.setItem(THEME_KEY, normalized);
         } catch (_) {}
       });
+
+      document.addEventListener("mousedown", function (e) {
+        var handle = e.target && e.target.closest ? e.target.closest("#vsc-sidebar-resizer") : null;
+        if (!handle) return;
+        var body = handle.closest(".vsc-body");
+        if (!body) return;
+        e.preventDefault();
+        handle.classList.add("is-dragging");
+        var rect = body.getBoundingClientRect();
+
+        function onMove(ev) {
+          var nextW = Math.min(460, Math.max(190, Math.round(ev.clientX - rect.left)));
+          body.style.setProperty("--vsc-sidebar-w", nextW + "px");
+        }
+
+        function onUp() {
+          handle.classList.remove("is-dragging");
+          document.removeEventListener("mousemove", onMove);
+          document.removeEventListener("mouseup", onUp);
+        }
+
+        document.addEventListener("mousemove", onMove);
+        document.addEventListener("mouseup", onUp);
+      });
     })();
   </script>
 </body>

@@ -173,6 +173,12 @@ viewVsCodeWindow cfg =
                     )
                 , viewSidebarLog cfg.repoState cfg.selectedCommit
                 ]
+            , div
+                [ Attr.id "vsc-sidebar-resizer"
+                , Attr.class "vsc-sidebar-resizer"
+                , Attr.title "Drag to resize sidebar"
+                ]
+                []
             , div [ Attr.class "vsc-center" ]
                 [ viewEditorArea cfg modifiedFiles conflictFiles
                 , div [ Attr.class "vsc-panel" ]

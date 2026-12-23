@@ -294,6 +294,9 @@ html, body {
 .vsc-file-list {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
+  overflow-y: auto;
+  max-height: 210px;
 }
 
 .vsc-file-btn {
@@ -323,15 +326,37 @@ html, body {
 .f-mod { color: var(--mod); }
 .f-conflict { color: var(--conflict); }
 
-.vsc-sb-log-wrap {
+.vsc-sb-logs {
   margin-top: auto;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.vsc-sb-log-wrap {
   border-top: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  flex: 1;
-  min-height: 180px;
-  max-height: 62%;
+  flex: 1 1 0;
+  min-height: 110px;
   min-width: 0;
+}
+
+.vsc-sb-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vsc-sb-head-hint {
+  font-size: 10px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--muted);
 }
 
 .vsc-sb-log {

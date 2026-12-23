@@ -3,6 +3,7 @@ module Engine.Colocated exposing
     , applyCommitWithDescription
     , applyDescription
     , initColocate
+    , projectJjToGit
     , removeJjDir
     , runColocatedGit
     , runColocatedJj
@@ -209,6 +210,29 @@ emptyJj =
     , undoCursor = Nothing
     , stepCounter = 0
     }
+
+
+{-| Project any JjRepo into its live equivalent GitRepo for display.
+-}
+projectJjToGit : JjRepo -> GitRepo
+projectJjToGit jj =
+    let
+        emptyGit : GitRepo
+        emptyGit =
+            { commits = Dict.empty
+            , branches = Dict.empty
+            , remoteBranches = Dict.empty
+            , remoteCommits = Dict.empty
+            , head = Detached ""
+            , index = Dict.empty
+            , workingTree = Dict.empty
+            , stashes = []
+            , reflog = []
+            , rebaseState = Nothing
+            , stepCounter = 0
+            }
+    in
+    syncJjToGit emptyGit jj
 
 
 {-| Sync a jj repo's DAG and bookmarks back into the colocated Git repo so `git log` / `git status` reflect jj edits.

@@ -5,6 +5,7 @@ module View.VsCode exposing
     )
 
 import Dict
+import Engine.Colocated as Colocated
 import Engine.Git as Git
 import Engine.Jj as Jj
 import Engine.Merge as Merge
@@ -273,52 +274,127 @@ viewSidebarLog : RepoState -> Maybe String -> Html Msg
 viewSidebarLog state selectedCommit =
     case state of
         InJj jj ->
-            renderJjSidebarLog jj selectedCommit
+            div [ Attr.class "vsc-sb-logs" ]
+                [ renderJjSidebarLog jj selectedCommit
+                , renderGitSidebarLog (Colocated.projectJjToGit jj) selectedCommit
+                ]
 
         InColocated col ->
             case col.jj of
                 Just jj ->
-                    renderJjSidebarLog jj selectedCommit
-
-                Nothing ->
-                    div [ Attr.class "vsc-sb-log-wrap" ]
-                        [ div [ Attr.class "vsc-sb-head" ] [ text "git log" ]
-                        , div [ Attr.class "vsc-sb-log mono" ]
-                            (Git.topoSortNewestFirst col.git
-                                |> List.map
-                                    (\c ->
-                                        button
-                                            [ Attr.class ("vsc-log-row" ++ (if selectedCommit == Just c.id then " selected" else ""))
-                                            , Evt.onClick (SelectCommit c.id)
-                                            ]
-                                            [ div []
-                                                [ span [ Attr.class "ansi-yellow" ] [ text c.id ]
-                                                , text (" " ++ c.message)
-                                                ]
-                                            ]
-                                    )
-                            )
+                    div [ Attr.class "vsc-sb-logs" ]
+                        [ renderJjSidebarLog jj selectedCommit
+                        , renderGitSidebarLog col.git selectedCommit
                         ]
 
+                Nothing ->
+                    div [ Attr.class "vsc-sb-logs" ]
+                        [ renderGitSidebarLog col.git selectedCommit ]
+
         InGit git ->
-            div [ Attr.class "vsc-sb-log-wrap" ]
-                [ div [ Attr.class "vsc-sb-head" ] [ text "git log" ]
-                , div [ Attr.class "vsc-sb-log mono" ]
-                    (Git.topoSortNewestFirst git
-                        |> List.map
-                            (\c ->
-                                button
-                                    [ Attr.class ("vsc-log-row" ++ (if selectedCommit == Just c.id then " selected" else ""))
-                                    , Evt.onClick (SelectCommit c.id)
-                                    ]
-                                    [ div []
-                                        [ span [ Attr.class "ansi-yellow" ] [ text c.id ]
-                                        , text (" " ++ c.message)
-                                        ]
-                                    ]
+            div [ Attr.class "vsc-sb-logs" ]
+                [ renderGitSidebarLog git selectedCommit ]
+
+
+renderGitSidebarLog : Git.GitRepo -> Maybe String -> Html Msg
+renderGitSidebarLog git selectedCommit =
+    let
+        headHint =
+            case git.head of
+                Git.Detached _ ->
+                    "detached"
+
+                Git.Attached branch ->
+                    branch
+
+        renderRefDecorations cid =
+            let
+                headDecor =
+                    case git.head of
+                        Git.Attached b ->
+                            if Dict.get b git.branches == Just cid then
+                                [ span [ Attr.class "ansi-bcyan ansi-bold" ] [ text "HEAD -> " ]
+                                , span [ Attr.class "ansi-bgreen ansi-bold" ] [ text b ]
+                                ]
+
+                            else
+                                []
+
+                        Git.Detached h ->
+                            if h == cid then
+                                [ span [ Attr.class "ansi-bcyan ansi-bold" ] [ text "HEAD" ] ]
+
+                            else
+                                []
+
+                branchDecors =
+                    Dict.toList git.branches
+                        |> List.filterMap
+                            (\( name, t ) ->
+                                if t == cid && git.head /= Git.Attached name then
+                                    Just (span [ Attr.class "ansi-bgreen ansi-bold" ] [ text name ])
+
+                                else
+                                    Nothing
                             )
+
+                remoteDecors =
+                    Dict.toList git.remoteBranches
+                        |> List.filterMap
+                            (\( name, t ) ->
+                                if t == cid then
+                                    Just (span [ Attr.class "ansi-red ansi-bold" ] [ text name ])
+
+                                else
+                                    Nothing
+                            )
+
+                parts =
+                    (if List.isEmpty headDecor then
+                        []
+
+                     else
+                        [ headDecor ]
+                    )
+                        ++ List.map (\n -> [ n ]) branchDecors
+                        ++ List.map (\n -> [ n ]) remoteDecors
+            in
+            if List.isEmpty parts then
+                []
+
+            else
+                ([ [ span [ Attr.class "ansi-yellow" ] [ text " (" ] ] ]
+                    ++ List.intersperse [ span [ Attr.class "ansi-yellow" ] [ text ", " ] ] parts
+                    ++ [ [ span [ Attr.class "ansi-yellow" ] [ text ")" ] ] ]
+                )
+                    |> List.concat
+
+        renderRow c =
+            let
+                decorations =
+                    renderRefDecorations c.id
+            in
+            button
+                [ Attr.class ("vsc-log-row" ++ (if selectedCommit == Just c.id then " selected" else ""))
+                , Evt.onClick (SelectCommit c.id)
+                ]
+                [ div []
+                    ([ span [ Attr.class "ansi-red" ] [ text "* " ]
+                     , span [ Attr.class "ansi-yellow" ] [ text (String.left 7 c.id) ]
+                     ]
+                        ++ decorations
+                        ++ [ text (" " ++ c.message) ]
                     )
                 ]
+    in
+    div [ Attr.class "vsc-sb-log-wrap" ]
+        [ div [ Attr.class "vsc-sb-head vsc-sb-head-row" ]
+            [ span [] [ text "git log" ]
+            , span [ Attr.class "vsc-sb-head-hint mono" ] [ text headHint ]
+            ]
+        , div [ Attr.class "vsc-sb-log mono" ]
+            (Git.topoSortNewestFirst git |> List.map renderRow)
+        ]
 
 
 renderJjSidebarLog : Jj.JjRepo -> Maybe String -> Html Msg
@@ -595,18 +671,32 @@ viewEditableCodeBody cfg =
 viewCommitDiffEditor : RepoState -> String -> Html Msg
 viewCommitDiffEditor repoState cid =
     let
+        diffForJjAndGit jj maybeGit =
+            if Dict.member cid jj.commits then
+                ( "diff: " ++ String.left 6 cid, Jj.commitDiffLines cid jj )
+
+            else
+                case Dict.values jj.commits |> List.filter (\c -> String.startsWith cid c.commitId) |> List.head of
+                    Just match ->
+                        ( "diff: " ++ String.left 7 cid, Jj.commitDiffLines match.changeId jj )
+
+                    Nothing ->
+                        ( "diff: " ++ String.left 7 cid
+                        , Git.commitDiffLines cid (Maybe.withDefault (Colocated.projectJjToGit jj) maybeGit)
+                        )
+
         ( label, lines ) =
             case repoState of
                 InGit git ->
                     ( "diff: " ++ cid, Git.commitDiffLines cid git )
 
                 InJj jj ->
-                    ( "diff: " ++ String.left 6 cid, Jj.commitDiffLines cid jj )
+                    diffForJjAndGit jj Nothing
 
                 InColocated col ->
                     case col.jj of
                         Just jj ->
-                            ( "diff: " ++ String.left 6 cid, Jj.commitDiffLines cid jj )
+                            diffForJjAndGit jj (Just col.git)
 
                         Nothing ->
                             ( "diff: " ++ cid, Git.commitDiffLines cid col.git )

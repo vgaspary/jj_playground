@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 · AoC Narrative — jj playground</title>
+  <link rel="stylesheet" href="shared.css" />
+  <style>
+    [data-theme="dark"] .aoc-bg { --desk-bg: #0f0f23; --desk-ink: #cccccc; --desk-muted: #78788a; --desk-rule: #282846; --aoc-glow: #ffff66; --aoc-star: #00cc00; --aoc-code: #e6e6e6; --aoc-code-bg: #10101a; }
+    [data-theme="light"] .aoc-bg { --desk-bg: #f7f5ee; --desk-ink: #222228; --desk-muted: #686874; --desk-rule: #d8d4c8; --aoc-glow: #995500; --aoc-star: #007a00; --aoc-code: #111118; --aoc-code-bg: #ece9de; }
+    .aoc { font-size: 16px; line-height: 1.65; }
+    .aoc-title { font-size: 20px; font-weight: 700; color: var(--desk-ink); margin: 8px 0 18px; }
+    .aoc-p { margin-bottom: 16px; color: var(--desk-ink); }
+    .aoc-p em { font-style: normal; color: var(--aoc-glow); }
+    .aoc-aside { color: var(--desk-muted); margin-bottom: 24px; }
+    .aoc-step { margin: 18px 0; }
+    .aoc-step.done { color: var(--desk-muted); }
+    .aoc-star { color: var(--aoc-star); font-weight: 700; }
+    .aoc-cmd {
+      margin: 12px 0;
+      background: var(--aoc-code-bg);
+      border: 1px solid var(--desk-rule);
+      padding: 10px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      color: var(--aoc-code);
+      font-size: 15.5px;
+    }
+    .aoc-acts { font-size: 13.5px; white-space: nowrap; }
+    .aoc-sep { margin: 34px 0 18px; color: var(--desk-muted); font-size: 14.5px; }
+    .aoc-toc { display: flex; flex-direction: column; gap: 6px; font-size: 15px; }
+    .aoc-toc div { display: flex; justify-content: space-between; color: var(--desk-muted); }
+    .aoc-toc .cur { color: var(--aoc-glow); font-weight: 700; }
+  </style>
+</head>
+<body class="aoc-bg">
+  <div class="layout">
+    <div id="vscode-mount"></div>
+    <main class="tl-col aoc">
+      <div class="switcher">
+        <div class="switcher-links">
+          <a href="01-manpage.html">01</a>
+          <a class="active" href="02-aoc.html">02</a>
+          <a href="03-jj-graph.html">03</a>
+          <a href="04-markdown.html">04</a>
+          <a href="05-editorial.html">05</a>
+          <a href="06-checklist.html">06</a>
+        </div>
+        <div class="switcher-links">
+          <a href="index.html">index</a>
+          <button id="theme-toggle">[light]</button>
+        </div>
+      </div>
+
+      <h1 class="aoc-title">--- Chapter 01: Drop jj Into Your Git Repo ---</h1>
+
+      <p class="aoc-p">
+        You're already inside an ordinary Git repo for the <em>pulse</em> Rust CLI. Only <code>.git/</code> exists.
+        Layer jj right on top with <em>--colocate</em>, change port <code>3000</code> to <code>8080</code> in <code>src/config.rs</code>, and watch Git stay completely in sync.
+      </p>
+
+      <p class="aoc-aside">
+        (In Git, you'd pause to create a branch, edit, stage, and commit. Here, edit immediately — <code>git log</code> still sees everything.)
+      </p>
+
+      <div class="aoc-step done"><span class="aoc-star">*</span> Initialize colocated mode — <code>jj git init --colocate</code></div>
+      <div class="aoc-step done"><span class="aoc-star">*</span> Edit src/config.rs — <code>sed -i 's/3000/8080/' src/config.rs</code></div>
+
+      <div class="aoc-step">
+        <div>Your edit is already snapshotted inside <em>@</em>. Run <em>jj st</em> to see the true jj colors: cyan <code>M</code>, magenta Change ID, blue Commit ID.</div>
+        <div class="aoc-cmd">
+          <span>jj st</span>
+          <span class="aoc-acts">
+            <button class="act-btn" data-copy="jj st">[copy]</button>
+            <button class="act-btn" data-run="jj st">[run]</button>
+          </span>
+        </div>
+      </div>
+
+      <div class="aoc-step" style="color:var(--desk-dim);">Next: describe your change, check <code>git log --oneline</code>, then start the next task with <code>jj new</code>.</div>
+
+      <div class="aoc-sep">--- All Chapters ---</div>
+      <div class="aoc-toc">
+        <div class="cur"><span>01  Drop jj Into Your Git Repo</span><span>2/6</span></div>
+        <div><span>02  The Interruption</span><span>[ ]</span></div>
+        <div><span>03  Fixing an Older Commit</span><span>[ ]</span></div>
+        <div><span>04  Splitting a Tangled Commit</span><span>[ ]</span></div>
+        <div><span>05  Plucking a Single Commit</span><span>[ ]</span></div>
+        <div><span>12  Zero Lock-In: The Escape Hatch</span><span>[ ]</span></div>
+      </div>
+    </main>
+  </div>
+  <script src="shared.js"></script>
+</body>
+</html>

@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 · Plain Markdown — jj playground</title>
+  <link rel="stylesheet" href="shared.css" />
+  <style>
+    .md { font-size: 16px; line-height: 1.65; }
+    .md h1 { font-size: 22px; font-weight: 700; margin: 4px 0 16px; }
+    .md h1 .hash, .md h2 .hash { color: var(--desk-dim); font-weight: 400; margin-right: 6px; }
+    .md h2 { font-size: 16.5px; font-weight: 700; margin: 28px 0 12px; }
+    .md p { margin-bottom: 14px; }
+    .md blockquote {
+      border-left: 3px solid var(--desk-rule);
+      padding-left: 14px;
+      color: var(--desk-muted);
+      margin: 16px 0 22px;
+      font-size: 15px;
+    }
+    .md-step { margin: 12px 0; }
+    .md-step.done { color: var(--desk-muted); text-decoration: line-through; text-decoration-color: var(--desk-dim); }
+    .md-step.later { color: var(--desk-dim); }
+    .md-fence {
+      margin: 12px 0 18px;
+      padding: 12px 14px;
+      background: var(--desk-surface);
+      border-radius: 4px;
+      font-size: 15.5px;
+    }
+    .md-fence-top {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12.5px;
+      color: var(--desk-muted);
+      margin-bottom: 6px;
+    }
+    .md-hr { border: none; border-top: 1px dashed var(--desk-rule); margin: 32px 0 20px; }
+    .md-next { font-size: 15px; color: var(--desk-muted); display: flex; flex-direction: column; gap: 6px; }
+    .md-next a { color: var(--desk-ink); text-decoration: none; }
+    .md-next a:hover { color: var(--desk-accent); }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <div id="vscode-mount"></div>
+    <main class="tl-col md">
+      <div class="switcher">
+        <div class="switcher-links">
+          <a href="01-manpage.html">01</a>
+          <a href="02-aoc.html">02</a>
+          <a href="03-jj-graph.html">03</a>
+          <a class="active" href="04-markdown.html">04</a>
+          <a href="05-editorial.html">05</a>
+          <a href="06-checklist.html">06</a>
+        </div>
+        <div class="switcher-links">
+          <a href="index.html">index</a>
+          <button id="theme-toggle">[light]</button>
+        </div>
+      </div>
+
+      <h1><span class="hash">#</span>01 · Drop jj Into Your Git Repo</h1>
+
+      <p>
+        You're already inside a Git repo for the <strong>pulse</strong> Rust CLI. Only <code>.git/</code> exists.
+        Layer jj right on top with <code>--colocate</code> and change port 3000 to 8080 in <code>src/config.rs</code>.
+      </p>
+
+      <blockquote>
+        In Git, you'd branch first, edit, <code>git add</code>, and <code>git commit</code>. With jj colocated beside <code>.git/</code>, edit immediately — <code>git log</code> still sees everything.
+      </blockquote>
+
+      <h2><span class="hash">##</span>Steps</h2>
+
+      <div class="md-step done">1. Initialize colocated mode — <code>jj git init --colocate</code></div>
+      <div class="md-step done">2. Edit src/config.rs — <code>sed -i 's/3000/8080/' src/config.rs</code></div>
+      <div class="md-step">
+        <div><strong>3. Check status</strong></div>
+        <div style="margin-top:6px;">Run <code>jj st</code> and notice the true jj colors: cyan <code>M</code>, magenta Change ID, blue Commit ID.</div>
+        <div class="md-fence">
+          <div class="md-fence-top">
+            <span>sh</span>
+            <span>
+              <button class="act-btn" data-copy="jj st">[copy]</button>
+              <button class="act-btn" data-run="jj st">[run]</button>
+            </span>
+          </div>
+          <code>jj st</code>
+        </div>
+      </div>
+      <div class="md-step later">4. Describe your change</div>
+      <div class="md-step later">5. Verify Git sees it live</div>
+      <div class="md-step later">6. Start the next task</div>
+
+      <hr class="md-hr" />
+      <div class="md-next">
+        <a href="#">- 02 · The Interruption</a>
+        <a href="#">- 03 · Fixing an Older Commit</a>
+        <a href="#">- 04 · Splitting a Tangled Commit</a>
+        <a href="#">- 12 · Zero Lock-In: The Escape Hatch</a>
+      </div>
+    </main>
+  </div>
+  <script src="shared.js"></script>
+</body>
+</html>

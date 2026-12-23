@@ -1,0 +1,376 @@
+/* Shared floating VS Code workbench + theme variables for timeline design previews */
+:root,
+[data-theme="dark"] {
+  --desk-bg: #121418;
+  --desk-ink: #e4e6eb;
+  --desk-muted: #8b909a;
+  --desk-dim: #5c6370;
+  --desk-rule: #262b34;
+  --desk-surface: #181b21;
+  --desk-accent: #4aa3ff;
+  --desk-done: #5fff5f;
+  --window-shadow: 0 22px 60px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.08);
+
+  /* VS Code Dark+ */
+  --title-bg: #323233;
+  --title-fg: #cccccc;
+  --sidebar-bg: #252526;
+  --editor-bg: #1e1e1e;
+  --tab-inactive: #2d2d2d;
+  --term-bg: #181818;
+  --border: #3c3c3c;
+  --border-soft: #2b2b2b;
+  --text: #cccccc;
+  --text-bright: #ffffff;
+  --muted: #858585;
+  --hover: #2a2d2e;
+  --sel: #37373d;
+  --accent: #007acc;
+  --status-bg: #007acc;
+  --status-fg: #ffffff;
+  --mod: #e2c08d;
+  --prompt-user: #4ec9b0;
+  --prompt-path: #569cd6;
+  --syn-key: #9cdcfe;
+  --syn-str: #ce9178;
+  --syn-num: #b5cea8;
+  --syn-kw: #c586c0;
+  --syn-comment: #6a9955;
+
+  /* True jj 0.47.1 ANSI colors (dark) */
+  --jj-mag: #d3869b;
+  --jj-bmag: #ff5fd7;
+  --jj-blue: #5f87ff;
+  --jj-bblue: #5fafff;
+  --jj-cyan: #00afaf;
+  --jj-bcyan: #5fd7ff;
+  --jj-green: #5faf5f;
+  --jj-bgreen: #5fff5f;
+  --jj-yellow: #d7af00;
+  --jj-byellow: #ffff5f;
+  --jj-dim: #767676;
+}
+
+[data-theme="light"] {
+  --desk-bg: #eceae3;
+  --desk-ink: #1a1c20;
+  --desk-muted: #585d66;
+  --desk-dim: #8a8f99;
+  --desk-rule: #d0ccc2;
+  --desk-surface: #e3e0d7;
+  --desk-accent: #005fb8;
+  --desk-done: #007a00;
+  --window-shadow: 0 20px 54px rgba(20, 22, 26, 0.2), 0 0 0 1px rgba(20, 22, 26, 0.14);
+
+  /* VS Code Light+ */
+  --title-bg: #dddddd;
+  --title-fg: #333333;
+  --sidebar-bg: #f3f3f3;
+  --editor-bg: #ffffff;
+  --tab-inactive: #ececec;
+  --term-bg: #f8f8f8;
+  --border: #e0e0e0;
+  --border-soft: #ebebeb;
+  --text: #333333;
+  --text-bright: #000000;
+  --muted: #767676;
+  --hover: #e8e8e8;
+  --sel: #e4e6f1;
+  --accent: #0066b8;
+  --status-bg: #007acc;
+  --status-fg: #ffffff;
+  --mod: #895503;
+  --prompt-user: #098658;
+  --prompt-path: #0451a5;
+  --syn-key: #0451a5;
+  --syn-str: #a31515;
+  --syn-num: #098658;
+  --syn-kw: #af00db;
+  --syn-comment: #008000;
+
+  /* True jj 0.47.1 ANSI colors (light) */
+  --jj-mag: #8b008b;
+  --jj-bmag: #af00af;
+  --jj-blue: #0055aa;
+  --jj-bblue: #005fd7;
+  --jj-cyan: #008080;
+  --jj-bcyan: #00738a;
+  --jj-green: #007a00;
+  --jj-bgreen: #008700;
+  --jj-yellow: #8a6400;
+  --jj-byellow: #996600;
+  --jj-dim: #787878;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  min-height: 100%;
+  background: var(--desk-bg);
+  color: var(--desk-ink);
+  font-family: "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  -webkit-font-smoothing: antialiased;
+}
+
+.mono {
+  font-family: "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(650px, 56%) minmax(430px, 1fr);
+  gap: 40px;
+  padding: 20px 38px 20px 22px;
+  align-items: start;
+  max-width: 1760px;
+  margin: 0 auto;
+}
+
+/* Floating VS Code (fixed across all 6 previews) */
+.vscode-float {
+  position: sticky;
+  top: 20px;
+  height: calc(100vh - 40px);
+  border-radius: 9px;
+  overflow: hidden;
+  box-shadow: var(--window-shadow);
+  background: var(--editor-bg);
+  color: var(--text);
+  display: grid;
+  grid-template-rows: 32px 1fr 22px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.vsc-titlebar {
+  background: var(--title-bg);
+  color: var(--title-fg);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.vsc-body {
+  display: grid;
+  grid-template-columns: var(--vsc-sidebar-w, 260px) 4px minmax(0, 1fr);
+  min-height: 0;
+}
+
+.vsc-sidebar {
+  background: var(--sidebar-bg);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.vsc-sidebar-resizer {
+  cursor: col-resize;
+  border-left: 1px solid var(--border);
+}
+.vsc-sidebar-resizer:hover,
+.vsc-sidebar-resizer.is-dragging {
+  background: var(--accent);
+  border-left-color: var(--accent);
+}
+
+.vsc-sb-head {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 8px 12px 5px;
+}
+
+.vsc-folder { font-size: 11px; font-weight: 700; padding: 3px 10px; color: var(--text); }
+.vsc-subfolder { font-size: 11.5px; padding: 2px 10px 2px 18px; color: var(--text); }
+.vsc-file { font-size: 12px; padding: 3px 10px 3px 20px; display: flex; justify-content: space-between; color: var(--text); }
+.vsc-file.nested { padding-left: 32px; }
+.vsc-file.active { background: var(--sel); color: var(--text-bright); }
+.vsc-file.mod { color: var(--mod); }
+.vsc-file .badge { font-size: 10.5px; font-weight: 700; color: var(--mod); }
+
+.vsc-sb-log-wrap {
+  margin-top: auto;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 180px;
+  max-height: 60%;
+  min-width: 0;
+}
+
+.vsc-sb-log {
+  padding: 4px 8px 12px;
+  font-size: 11px;
+  line-height: 1.38;
+  white-space: pre;
+  overflow: auto;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+}
+
+.vsc-center {
+  display: grid;
+  grid-template-rows: 46% 54%;
+  min-height: 0;
+  min-width: 0;
+}
+
+.vsc-editor {
+  background: var(--editor-bg);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.vsc-tabs {
+  height: 33px;
+  background: var(--tab-inactive);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: stretch;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.vsc-tab {
+  background: var(--editor-bg);
+  color: var(--text-bright);
+  padding: 0 13px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  border-right: 1px solid var(--border);
+  border-top: 1px solid var(--accent);
+}
+.vsc-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--mod); }
+.vsc-tab-meta { margin-left: auto; padding-right: 12px; display: flex; align-items: center; font-size: 11px; color: var(--muted); }
+
+.vsc-code {
+  padding: 10px 0;
+  overflow: auto;
+  font-size: 12.5px;
+  line-height: 20px;
+}
+.vsc-line { display: flex; padding-right: 14px; }
+.vsc-line.changed { background: rgba(27, 129, 168, 0.14); }
+.vsc-ln { width: 42px; padding-right: 10px; text-align: right; color: var(--muted); user-select: none; border-right: 3px solid transparent; flex-shrink: 0; }
+.vsc-line.changed .vsc-ln { border-right-color: #1b81a8; }
+.vsc-txt { white-space: pre; padding-left: 12px; }
+
+.vsc-panel {
+  background: var(--term-bg);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.vsc-ptabs {
+  height: 31px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border-soft);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.vsc-ptab { color: var(--muted); height: 100%; display: flex; align-items: center; border-bottom: 1px solid transparent; }
+.vsc-ptab.active { color: var(--text-bright); border-bottom-color: var(--accent); }
+.vsc-term {
+  padding: 10px 14px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.vsc-status {
+  background: var(--status-bg);
+  color: var(--status-fg);
+  font-size: 11.5px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* Syntax + ANSI helpers */
+.s-kw { color: var(--syn-kw); }
+.s-key { color: var(--syn-key); }
+.s-str { color: var(--syn-str); }
+.s-num { color: var(--syn-num); }
+.s-com { color: var(--syn-comment); font-style: italic; }
+
+.jj-bmag { color: var(--jj-bmag); font-weight: 700; }
+.jj-mag { color: var(--jj-mag); font-weight: 700; }
+.jj-bblue { color: var(--jj-bblue); font-weight: 700; }
+.jj-blue { color: var(--jj-blue); font-weight: 700; }
+.jj-bcyan { color: var(--jj-bcyan); font-weight: 700; }
+.jj-cyan { color: var(--jj-cyan); }
+.jj-bgreen { color: var(--jj-bgreen); font-weight: 700; }
+.jj-green { color: var(--jj-green); }
+.jj-byellow { color: var(--jj-byellow); }
+.jj-dim { color: var(--jj-dim); }
+.p-user { color: var(--prompt-user); font-weight: 700; }
+.p-path { color: var(--prompt-path); font-weight: 700; }
+
+/* Right column shared switcher bar */
+.tl-col {
+  padding: 6px 0 84px;
+  min-width: 0;
+  max-width: 720px;
+}
+
+.switcher {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+  color: var(--desk-muted);
+  padding-bottom: 14px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--desk-rule);
+}
+.switcher-links { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.switcher a {
+  color: var(--desk-muted);
+  text-decoration: none;
+  padding: 1px 4px;
+}
+.switcher a:hover { color: var(--desk-ink); }
+.switcher a.active { color: var(--desk-ink); font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
+.switcher button {
+  background: none;
+  border: none;
+  color: var(--desk-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.switcher button:hover { color: var(--desk-ink); }
+
+.act-btn {
+  background: none;
+  border: none;
+  font: inherit;
+  color: var(--desk-muted);
+  cursor: pointer;
+  padding: 0 2px;
+}
+.act-btn:hover { color: var(--desk-accent); }
+.act-btn.copied { color: var(--jj-bgreen); }
+
+@media (max-width: 1120px) {
+  .layout { grid-template-columns: 1fr; padding: 14px; }
+  .vscode-float { position: relative; top: 0; height: 64vh; }
+  .tl-col { max-width: 100%; }
+}

@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Timeline Design Previews — jj playground</title>
+  <link rel="stylesheet" href="shared.css" />
+  <style>
+    .wrap { max-width: 760px; margin: 56px auto; padding: 0 24px; }
+    h1 { font-size: 24px; margin-bottom: 10px; }
+    .lead { font-size: 15px; color: var(--desk-muted); margin-bottom: 30px; line-height: 1.65; }
+    .list { display: flex; flex-direction: column; border-top: 1px solid var(--desk-rule); }
+    .item {
+      display: grid;
+      grid-template-columns: 44px 1fr auto;
+      gap: 16px;
+      padding: 18px 0;
+      border-bottom: 1px solid var(--desk-rule);
+      text-decoration: none;
+      color: var(--desk-ink);
+      align-items: baseline;
+    }
+    .item:hover .title { text-decoration: underline; text-underline-offset: 4px; }
+    .num { color: var(--desk-muted); font-size: 14px; }
+    .title { font-size: 16.5px; font-weight: 700; margin-bottom: 4px; }
+    .desc { font-size: 14px; color: var(--desk-muted); line-height: 1.55; }
+    .go { color: var(--desk-accent); font-size: 13.5px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="switcher">
+      <div class="switcher-links"><span>jj playground · timeline studies</span></div>
+      <div class="switcher-links">
+        <a href="/">← app</a>
+        <button id="theme-toggle">[light]</button>
+      </div>
+    </div>
+    <h1>6 monospace timeline designs</h1>
+    <p class="lead">The left floating VS Code window (Rust <code>pulse</code> CLI, wider resizable sidebar, true jj colors) stays identical in all six. Only the right-side timeline changes — quieter, larger font, zero dashboard clutter.</p>
+    <div class="list">
+      <a class="item" href="01-manpage.html">
+        <span class="num">01</span>
+        <div><div class="title">Unix Manpage / RFC Scroll</div><div class="desc">15.5px monospace, zero cards, bold NAME / SYNOPSIS / STEPS sections, indented <code>$ cmd</code> lines.</div></div>
+        <span class="go">open →</span>
+      </a>
+      <a class="item" href="02-aoc.html">
+        <span class="num">02</span>
+        <div><div class="title">Advent of Code Narrative</div><div class="desc">16px warm dark-terminal / paper-light prose, highlighted inline commands, ASCII <code>--- Chapter 01 ---</code> headers.</div></div>
+        <span class="go">open →</span>
+      </a>
+      <a class="item" href="03-jj-graph.html">
+        <span class="num">03</span>
+        <div><div class="title">Commit-Graph Rail (jj log Style)</div><div class="desc">The timeline itself is a Unicode jj DAG (<code>◆</code> chapters, <code>✓</code> done, <code>@</code> active, <code>○</code> upcoming).</div></div>
+        <span class="go">open →</span>
+      </a>
+      <a class="item" href="04-markdown.html">
+        <span class="num">04</span>
+        <div><div class="title">Plain Rendered Markdown</div><div class="desc">Reads like <code>cat README.md</code>: <code>#</code> headings, <code>&gt;</code> Git aside blockquote, numbered steps, quiet code fences.</div></div>
+        <span class="go">open →</span>
+      </a>
+      <a class="item" href="05-editorial.html">
+        <span class="num">05</span>
+        <div><div class="title">Sparse Monospace Editorial</div><div class="desc">solvenp.now vibe — 16.5px monospace, high contrast, one subtle accent, hairline rules, lots of breathing room.</div></div>
+        <span class="go">open →</span>
+      </a>
+      <a class="item" href="06-checklist.html">
+        <span class="num">06</span>
+        <div><div class="title">Focused Terminal Checklist</div><div class="desc">Full focus on the single active step and <code>$ cmd</code>; done steps collapse to 1-line log rows, compact chapter index below.</div></div>
+        <span class="go">open →</span>
+      </a>
+    </div>
+  </div>
+  <script src="shared.js"></script>
+</body>
+</html>

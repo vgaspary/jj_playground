@@ -11,6 +11,7 @@ module Engine.Jj exposing
     , deleteWorkingFile
     , editWorkingFile
     , evalRevset
+    , fileDiffLines
     , filesChangedInCommit
     , formatLogEntries
     , isCommitEmpty
@@ -33,6 +34,7 @@ import Engine.Types
     exposing
         ( AnsiColor(..)
         , CommandResult
+        , DescribeMode(..)
         , FileState(..)
         , FileTree
         , RepoMode(..)
@@ -300,6 +302,30 @@ filesChangedInCommit commit repo =
 shortestPrefixes : JjRepo -> Dict String Int
 shortestPrefixes repo =
     Hash.shortestUniquePrefixes (Dict.keys repo.commits)
+
+
+fileDiffLines : String -> String -> JjRepo -> List TermLine
+fileDiffLines changeId path repo =
+    case Dict.get changeId repo.commits of
+        Nothing ->
+            []
+
+        Just commit ->
+            let
+                pTree =
+                    parentTreeOf commit repo
+
+                oldTxt =
+                    Dict.get path pTree
+                        |> Maybe.map (Engine.Types.fileToDisplayText JjMode)
+                        |> Maybe.withDefault ""
+
+                newTxt =
+                    Dict.get path commit.files
+                        |> Maybe.map (Engine.Types.fileToDisplayText JjMode)
+                        |> Maybe.withDefault ""
+            in
+            Merge.unifiedDiff path oldTxt newTxt
 
 
 commitDiffLines : String -> JjRepo -> List TermLine
@@ -1396,70 +1422,80 @@ cmdDescribe args repo =
 
                             Nothing ->
                                 let
-                                    prefixes =
-                                        shortestPrefixes repo
-
-                                    shortLen =
-                                        max 4 (Dict.get cid prefixes |> Maybe.withDefault 4)
-
-                                    shortId =
-                                        String.left shortLen cid
-
-                                    pTree =
-                                        parentTreeOf c repo
-
-                                    changed =
-                                        filesChangedInCommit c repo
-
-                                    changedSection =
-                                        if List.isEmpty changed then
-                                            "JJ: (This commit is currently empty.)"
-
-                                        else
-                                            "JJ: This commit contains the following changes:\n"
-                                                ++ (changed
-                                                        |> List.map
-                                                            (\path ->
-                                                                case ( Dict.get path pTree, Dict.get path c.files ) of
-                                                                    ( _, Just (Conflict _) ) ->
-                                                                        "JJ:     C " ++ path
-
-                                                                    ( Nothing, Just _ ) ->
-                                                                        "JJ:     A " ++ path
-
-                                                                    ( Just _, Nothing ) ->
-                                                                        "JJ:     D " ++ path
-
-                                                                    _ ->
-                                                                        "JJ:     M " ++ path
-                                                            )
-                                                        |> String.join "\n"
-                                                   )
-
-                                    initialText =
-                                        c.description
-                                            ++ "\n\n"
-                                            ++ "JJ: Change ID: "
-                                            ++ shortId
-                                            ++ "\n"
-                                            ++ "JJ: Enter or edit the description above.\n"
-                                            ++ "JJ: Press Ctrl+S to save and apply, or Esc to cancel.\n"
-                                            ++ "JJ: Lines starting with \"JJ: \" are ignored.\n"
-                                            ++ "JJ:\n"
-                                            ++ changedSection
+                                    tpl =
+                                        buildDescribeTemplate c repo
                                 in
                                 ( repo
-                                , { output = [ [ dim ("Opening editor for " ++ shortId ++ " (Ctrl+S to save, Esc to cancel)...") ] ]
+                                , { output = [ [ dim ("Opening editor for " ++ tpl.shortId ++ " (Ctrl+S to save, Esc to cancel)...") ] ]
                                   , isError = False
                                   , uiActions =
                                         [ OpenDescribeBuffer
                                             { changeId = cid
-                                            , shortId = shortId
-                                            , initialText = initialText
+                                            , shortId = tpl.shortId
+                                            , initialText = tpl.initialText
+                                            , mode = ModeDescribe
                                             }
                                         ]
                                   }
                                 )
+
+
+buildDescribeTemplate : JjCommit -> JjRepo -> { shortId : String, initialText : String }
+buildDescribeTemplate c repo =
+    let
+        prefixes =
+            shortestPrefixes repo
+
+        shortLen =
+            max 4 (Dict.get c.changeId prefixes |> Maybe.withDefault 4)
+
+        shortId =
+            String.left shortLen c.changeId
+
+        pTree =
+            parentTreeOf c repo
+
+        changed =
+            filesChangedInCommit c repo
+
+        changedSection =
+            if List.isEmpty changed then
+                "JJ: (This commit is currently empty.)"
+
+            else
+                "JJ: This commit contains the following changes:\n"
+                    ++ (changed
+                            |> List.map
+                                (\path ->
+                                    case ( Dict.get path pTree, Dict.get path c.files ) of
+                                        ( _, Just (Conflict _) ) ->
+                                            "JJ:     C " ++ path
+
+                                        ( Nothing, Just _ ) ->
+                                            "JJ:     A " ++ path
+
+                                        ( Just _, Nothing ) ->
+                                            "JJ:     D " ++ path
+
+                                        _ ->
+                                            "JJ:     M " ++ path
+                                )
+                            |> String.join "\n"
+                       )
+
+        initialText =
+            c.description
+                ++ "\n\n"
+                ++ "JJ: Change ID: "
+                ++ shortId
+                ++ "\n"
+                ++ "JJ: Enter or edit the description above.\n"
+                ++ "JJ: Press Ctrl+S to save and apply, or Esc to cancel.\n"
+                ++ "JJ: Lines starting with \"JJ: \" are ignored.\n"
+                ++ "JJ:\n"
+                ++ changedSection
+    in
+    { shortId = shortId, initialText = initialText }
 
 
 applyDescription : String -> String -> JjRepo -> ( JjRepo, CommandResult )
@@ -1908,7 +1944,12 @@ cmdSplit args repo =
             findFlagValue "-r" args |> Maybe.withDefault "@"
 
         maybeMsg =
-            findFlagValue "-m" args
+            case findFlagValue "-m" args of
+                Just m ->
+                    Just m
+
+                Nothing ->
+                    findFlagValue "--message" args
 
         fileArgs =
             stripFlagsWithValues [ "-r", "-m", "--message" ] args
@@ -1936,9 +1977,15 @@ cmdSplit args repo =
                     else if List.isEmpty fileArgs then
                         ( repo
                         , { output =
-                                [ [ ansi Cyan "Opening file picker for split (or pass files directly: 'jj split config.json -m \"...\"')." ] ]
+                                [ [ ansi Cyan "Opening :builtin split editor in terminal (or pass files: 'jj split config.json -m \"...\"')." ] ]
                           , isError = False
-                          , uiActions = [ OpenSplitPicker targetId changed ]
+                          , uiActions =
+                                [ OpenSplitTui
+                                    { commitId = targetId
+                                    , files = changed
+                                    , message = maybeMsg
+                                    }
+                                ]
                           }
                         )
 
@@ -1954,94 +2001,137 @@ applySplit targetId selectedFiles maybeMsg repo =
 
         Just orig ->
             let
-                pTree =
-                    parentTreeOf orig repo
+                changed =
+                    filesChangedInCommit orig repo
 
-                firstTree =
-                    List.foldl
-                        (\p acc ->
-                            case Dict.get p orig.files of
-                                Just v ->
-                                    Dict.insert p v acc
-
-                                Nothing ->
-                                    Dict.remove p acc
-                        )
-                        pTree
-                        selectedFiles
-
-                ( secondChgId, r1 ) =
-                    nextChangeId (orig.changeId ++ ":split2") repo
-
-                ( firstCid, r2 ) =
-                    nextCommitId (orig.changeId ++ ":split1") r1
-
-                ( secondCid, r3 ) =
-                    nextCommitId secondChgId r2
-
-                firstCommit =
-                    { orig
-                        | commitId = firstCid
-                        , files = firstTree
-                        , description = Maybe.withDefault orig.description maybeMsg
-                    }
-
-                secondCommit =
-                    { changeId = secondChgId
-                    , commitId = secondCid
-                    , parents = [ orig.changeId ]
-                    , description = orig.description ++ " (part 2)"
-                    , files = orig.files
-                    , immutable = False
-                    , timestamp = r3.stepCounter
-                    }
-
-                -- Reparent orig's children onto secondCommit
-                reparentedCommits =
-                    Dict.map
-                        (\cid c ->
-                            if cid /= secondChgId && List.member orig.changeId c.parents then
-                                { c
-                                    | parents =
-                                        List.map
-                                            (\p ->
-                                                if p == orig.changeId then
-                                                    secondChgId
-
-                                                else
-                                                    p
-                                            )
-                                            c.parents
-                                }
-
-                            else
-                                c
-                        )
-                        r3.commits
-                        |> Dict.insert orig.changeId firstCommit
-                        |> Dict.insert secondChgId secondCommit
-
-                nextWc =
-                    if r3.workingCopyId == orig.changeId then
-                        secondChgId
-
-                    else
-                        r3.workingCopyId
-
-                r4 =
-                    { r3
-                        | commits = reparentedCommits
-                        , workingCopyId = nextWc
-                    }
-                        |> recordOp ("split commit " ++ String.left 4 orig.changeId)
+                validSelected =
+                    List.filter (\p -> List.member p changed) selectedFiles
+                        |> Set.fromList
+                        |> Set.toList
             in
-            ( r4
-            , resultWithLines
-                [ [ ansi Green "Split into 2 commits:" ]
-                , [ ansi Default "  First  : ", bold BrightMagenta (String.left 4 orig.changeId), ansi Default (" (" ++ String.join ", " selectedFiles ++ ")") ]
-                , [ ansi Default "  Second : ", bold BrightMagenta (String.left 4 secondChgId), ansi Default " (remaining changes)" ]
-                ]
-            )
+            if List.isEmpty validSelected || List.length validSelected >= List.length changed then
+                ( repo, errorLines "Select at least 1 changed file (and not all files) to split." )
+
+            else
+                let
+                    pTree =
+                        parentTreeOf orig repo
+
+                    firstTree =
+                        List.foldl
+                            (\p acc ->
+                                case Dict.get p orig.files of
+                                    Just v ->
+                                        Dict.insert p v acc
+
+                                    Nothing ->
+                                        Dict.remove p acc
+                            )
+                            pTree
+                            validSelected
+
+                    ( secondChgId, r1 ) =
+                        nextChangeId (orig.changeId ++ ":split2") repo
+
+                    ( firstCid, r2 ) =
+                        nextCommitId (orig.changeId ++ ":split1") r1
+
+                    ( secondCid, r3 ) =
+                        nextCommitId secondChgId r2
+
+                    firstCommit =
+                        { orig
+                            | commitId = firstCid
+                            , files = firstTree
+                            , description = Maybe.withDefault orig.description maybeMsg
+                        }
+
+                    secondCommit =
+                        { changeId = secondChgId
+                        , commitId = secondCid
+                        , parents = [ orig.changeId ]
+                        , description = orig.description ++ " (part 2)"
+                        , files = orig.files
+                        , immutable = False
+                        , timestamp = r3.stepCounter
+                        }
+
+                    -- Reparent orig's children onto secondCommit
+                    reparentedCommits =
+                        Dict.map
+                            (\cid c ->
+                                if cid /= secondChgId && List.member orig.changeId c.parents then
+                                    { c
+                                        | parents =
+                                            List.map
+                                                (\p ->
+                                                    if p == orig.changeId then
+                                                        secondChgId
+
+                                                    else
+                                                        p
+                                                )
+                                                c.parents
+                                    }
+
+                                else
+                                    c
+                            )
+                            r3.commits
+                            |> Dict.insert orig.changeId firstCommit
+                            |> Dict.insert secondChgId secondCommit
+
+                    nextWc =
+                        if r3.workingCopyId == orig.changeId then
+                            secondChgId
+
+                        else
+                            r3.workingCopyId
+
+                    r4 =
+                        { r3
+                            | commits = reparentedCommits
+                            , workingCopyId = nextWc
+                        }
+                            |> recordOp ("split commit " ++ String.left 4 orig.changeId)
+
+                    editorActions =
+                        case maybeMsg of
+                            Just _ ->
+                                []
+
+                            Nothing ->
+                                let
+                                    tpl =
+                                        buildDescribeTemplate firstCommit r4
+                                in
+                                [ OpenDescribeBuffer
+                                    { changeId = orig.changeId
+                                    , shortId = tpl.shortId
+                                    , initialText = tpl.initialText
+                                    , mode = ModeDescribe
+                                    }
+                                ]
+
+                    editorNote =
+                        case maybeMsg of
+                            Just _ ->
+                                []
+
+                            Nothing ->
+                                [ [ dim "Opening editor for first commit description (Ctrl+S to save, Esc to skip)..." ] ]
+                in
+                ( r4
+                , { output =
+                        [ [ ansi Green "Split into 2 commits:" ]
+                        , [ ansi Default "  First  : ", bold BrightMagenta (String.left 4 orig.changeId), ansi Default (" (" ++ String.join ", " validSelected ++ ")") ]
+                        , [ ansi Default "  Second : ", bold BrightMagenta (String.left 4 secondChgId), ansi Default " (remaining changes)" ]
+                        ]
+                            ++ editorNote
+                  , isError = False
+                  , uiActions = editorActions
+                  }
+                )
 
 
 cmdRebase : List String -> JjRepo -> ( JjRepo, CommandResult )

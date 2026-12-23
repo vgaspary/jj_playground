@@ -3,6 +3,7 @@ module Engine.Types exposing
     , AnsiSpan
     , CommandResult
     , ConflictData
+    , DescribeMode(..)
     , FileState(..)
     , FileTree
     , RepoMode(..)
@@ -97,12 +98,17 @@ type alias TodoItem =
     }
 
 
+type DescribeMode
+    = ModeDescribe
+    | ModeCommit
+
+
 type UiAction
     = ClearTerminal
     | FocusEditor String
-    | OpenDescribeBuffer { changeId : String, shortId : String, initialText : String }
+    | OpenDescribeBuffer { changeId : String, shortId : String, initialText : String, mode : DescribeMode }
     | OpenInteractiveRebase (List TodoItem)
-    | OpenSplitPicker String (List String)
+    | OpenSplitTui { commitId : String, files : List String, message : Maybe String }
     | RebaseNote String
 
 

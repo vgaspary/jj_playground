@@ -1169,7 +1169,139 @@ html, body {
 .sc-btn:hover { border-color: var(--desk-accent); }
 
 /* ==========================================================================
-   MODALS (Rosetta Stone, Git rebase -i, jj split)
+   IN-TERMINAL :builtin SPLIT TUI
+   ========================================================================== */
+
+.vsc-split-tui {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--term-bg);
+  color: var(--text);
+  font-size: 12px;
+  outline: none;
+}
+
+.vsc-tui-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  background: var(--tab-inactive);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.vsc-tui-title {
+  color: var(--jj-bcyan);
+  font-weight: 600;
+}
+
+.vsc-tui-keys {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.vsc-tui-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 200px 1fr;
+}
+
+.vsc-tui-files {
+  border-right: 1px solid var(--border);
+  overflow: auto;
+  padding: 6px 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.vsc-tui-file {
+  display: flex;
+  align-items: center;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  padding: 4px 10px;
+  cursor: pointer;
+  white-space: pre;
+}
+
+.vsc-tui-file:hover {
+  background: var(--hover);
+}
+
+.vsc-tui-file.is-cursor {
+  background: var(--sel);
+  color: var(--text-bright);
+}
+
+.vsc-tui-file.is-checked .vsc-tui-box {
+  color: var(--jj-bgreen);
+  font-weight: 700;
+}
+
+.vsc-tui-ptr {
+  color: var(--accent);
+}
+
+.vsc-tui-diff {
+  overflow: auto;
+  padding: 8px 12px;
+  white-space: pre;
+  line-height: 1.45;
+}
+
+.vsc-tui-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--tab-inactive);
+  font-size: 11.5px;
+  flex-shrink: 0;
+}
+
+.vsc-tui-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.vsc-tui-btn {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.vsc-tui-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text-bright);
+}
+
+.vsc-tui-btn.btn-confirm {
+  border-color: var(--jj-green);
+  color: var(--jj-bgreen);
+}
+
+.vsc-tui-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* ==========================================================================
+   MODALS (Rosetta Stone, Git rebase -i)
    ========================================================================== */
 
 .modal-backdrop {
@@ -1228,10 +1360,8 @@ html, body {
 .ros-jj { color: var(--jj-bmag); font-size: 11.5px; }
 .ros-note { color: var(--desk-muted); }
 
-.todo-list, .split-file-list { display: flex; flex-direction: column; gap: 6px; }
-.todo-row, .split-file-row { display: flex; align-items: center; gap: 10px; background: var(--desk-bg); border: 1px solid var(--desk-card-border); padding: 7px 10px; border-radius: 5px; color: var(--desk-ink); }
-.split-file-row { cursor: pointer; text-align: left; }
-.split-file-row.is-selected { border-color: var(--desk-accent); }
+.todo-list { display: flex; flex-direction: column; gap: 6px; }
+.todo-row { display: flex; align-items: center; gap: 10px; background: var(--desk-bg); border: 1px solid var(--desk-card-border); padding: 7px 10px; border-radius: 5px; color: var(--desk-ink); }
 .todo-select { background: var(--desk-card); color: var(--mod); border: 1px solid var(--desk-card-border); border-radius: 4px; padding: 3px 6px; }
 .todo-sha { color: var(--desk-muted); font-size: 11.5px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }

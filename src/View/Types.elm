@@ -2,13 +2,13 @@ module View.Types exposing
     ( CenterTab(..)
     , DescribeBuffer
     , Msg(..)
-    , SplitPickerState
+    , SplitTuiState
     , TermEntry
     , Theme(..)
     , ViewMode(..)
     )
 
-import Engine.Types exposing (TermLine, TodoAction)
+import Engine.Types exposing (DescribeMode, TermLine, TodoAction)
 
 
 type Theme
@@ -27,6 +27,7 @@ type alias DescribeBuffer =
     , shortId : String
     , filename : String
     , draft : String
+    , mode : DescribeMode
     }
 
 
@@ -43,11 +44,12 @@ type alias TermEntry =
     }
 
 
-type alias SplitPickerState =
+type alias SplitTuiState =
     { commitId : String
     , files : List String
     , selected : List String
-    , message : String
+    , cursor : Int
+    , message : Maybe String
     }
 
 
@@ -81,7 +83,8 @@ type Msg
     | RebaseTodoActionChanged Int TodoAction
     | ApplyRebaseTodo
     | CancelRebaseTodo
+    | SplitTuiMove Int
+    | SplitTuiToggleCurrent
     | ToggleSplitFile String
-    | SplitMessageChanged String
     | ConfirmSplit
     | CancelSplit

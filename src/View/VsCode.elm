@@ -16,7 +16,7 @@ import Html.Events as Evt
 import Json.Decode as Decode
 import Set
 import View.Graph as Graph
-import View.Types exposing (CenterTab(..), DescribeBuffer, Msg(..), TermEntry)
+import View.Types exposing (CenterTab(..), DescribeBuffer, Msg(..), SplitTuiState, TermEntry)
 
 
 promptForState : RepoState -> String
@@ -48,6 +48,7 @@ viewVsCodeWindow :
     , termEntries : List TermEntry
     , termInput : String
     , completionHints : List String
+    , splitTui : Maybe SplitTuiState
     , statusRight : String
     , isSandbox : Bool
     }
@@ -630,50 +631,201 @@ viewInlineTerminal :
         , termEntries : List TermEntry
         , termInput : String
         , completionHints : List String
+        , splitTui : Maybe SplitTuiState
     }
     -> Html Msg
 viewInlineTerminal cfg =
-    let
-        promptHtml =
-            renderStyledPrompt cfg.repoState
+    case cfg.splitTui of
+        Just tui ->
+            viewSplitTui cfg.repoState tui
 
-        keyDecoder =
-            Decode.map3
-                (\code ctrl shift ->
-                    ( TerminalKeyDown code ctrl shift
-                    , code == 9 || code == 13 || code == 38 || code == 40 || (ctrl && code == 76)
-                    )
+        Nothing ->
+            let
+                promptHtml =
+                    renderStyledPrompt cfg.repoState
+
+                keyDecoder =
+                    Decode.map3
+                        (\code ctrl shift ->
+                            ( TerminalKeyDown code ctrl shift
+                            , code == 9 || code == 13 || code == 38 || code == 40 || (ctrl && code == 76)
+                            )
+                        )
+                        (Decode.field "keyCode" Decode.int)
+                        (Decode.field "ctrlKey" Decode.bool)
+                        (Decode.field "shiftKey" Decode.bool)
+            in
+            div [ Attr.class "vsc-term-canvas mono", Attr.id "terminal-output", Evt.onClick FocusTerminal ]
+                (List.map (viewTermEntry cfg.repoState) cfg.termEntries
+                    ++ (if List.isEmpty cfg.completionHints then
+                            []
+
+                        else
+                            [ div [ Attr.class "t-completions" ]
+                                (List.map (\h -> span [] [ text h ]) cfg.completionHints)
+                            ]
+                       )
+                    ++ [ div [ Attr.class "t-live-row" ]
+                            [ span [ Attr.class "t-prompt" ] promptHtml
+                            , input
+                                [ Attr.id "terminal-input"
+                                , Attr.class "t-live-input mono"
+                                , Attr.type_ "text"
+                                , Attr.value cfg.termInput
+                                , Attr.autocomplete False
+                                , Attr.spellcheck False
+                                , Evt.onInput TerminalInputChanged
+                                , Evt.preventDefaultOn "keydown" keyDecoder
+                                ]
+                                []
+                            ]
+                       ]
                 )
-                (Decode.field "keyCode" Decode.int)
-                (Decode.field "ctrlKey" Decode.bool)
-                (Decode.field "shiftKey" Decode.bool)
-    in
-    div [ Attr.class "vsc-term-canvas mono", Attr.id "terminal-output", Evt.onClick FocusTerminal ]
-        (List.map (viewTermEntry cfg.repoState) cfg.termEntries
-            ++ (if List.isEmpty cfg.completionHints then
+
+
+viewSplitTui : RepoState -> SplitTuiState -> Html Msg
+viewSplitTui repoState tui =
+    let
+        focusedFile =
+            List.drop tui.cursor tui.files
+                |> List.head
+                |> Maybe.withDefault ""
+
+        diffLines =
+            case repoState of
+                InJj jj ->
+                    Jj.fileDiffLines tui.commitId focusedFile jj
+
+                InColocated col ->
+                    col.jj
+                        |> Maybe.map (Jj.fileDiffLines tui.commitId focusedFile)
+                        |> Maybe.withDefault []
+
+                InGit _ ->
                     []
 
-                else
-                    [ div [ Attr.class "t-completions" ]
-                        (List.map (\h -> span [] [ text h ]) cfg.completionHints)
+        selectedCount =
+            List.length tui.selected
+
+        totalCount =
+            List.length tui.files
+
+        canConfirm =
+            selectedCount > 0 && selectedCount < totalCount
+
+        tuiKeyDecoder =
+            Decode.field "key" Decode.string
+                |> Decode.andThen
+                    (\key ->
+                        case key of
+                            "ArrowUp" ->
+                                Decode.succeed ( SplitTuiMove -1, True )
+
+                            "k" ->
+                                Decode.succeed ( SplitTuiMove -1, True )
+
+                            "ArrowDown" ->
+                                Decode.succeed ( SplitTuiMove 1, True )
+
+                            "j" ->
+                                Decode.succeed ( SplitTuiMove 1, True )
+
+                            " " ->
+                                Decode.succeed ( SplitTuiToggleCurrent, True )
+
+                            "c" ->
+                                Decode.succeed ( ConfirmSplit, True )
+
+                            "Enter" ->
+                                Decode.succeed ( ConfirmSplit, True )
+
+                            "q" ->
+                                Decode.succeed ( CancelSplit, True )
+
+                            "Escape" ->
+                                Decode.succeed ( CancelSplit, True )
+
+                            _ ->
+                                Decode.fail "ignored"
+                    )
+    in
+    div
+        [ Attr.id "split-tui"
+        , Attr.class "vsc-split-tui mono"
+        , Attr.tabindex 0
+        , Evt.preventDefaultOn "keydown" tuiKeyDecoder
+        ]
+        [ div [ Attr.class "vsc-tui-head" ]
+            [ span [ Attr.class "vsc-tui-title" ]
+                [ text ("jj split (" ++ String.left 4 tui.commitId ++ ") — :builtin diff editor") ]
+            , span [ Attr.class "vsc-tui-keys" ]
+                [ text "↑/↓ j/k move · Space toggle · c confirm · q cancel" ]
+            ]
+        , div [ Attr.class "vsc-tui-body" ]
+            [ div [ Attr.class "vsc-tui-files" ]
+                (List.indexedMap
+                    (\idx path ->
+                        let
+                            isCur =
+                                idx == tui.cursor
+
+                            checked =
+                                List.member path tui.selected
+                        in
+                        button
+                            [ Attr.class
+                                ("vsc-tui-file"
+                                    ++ (if isCur then " is-cursor" else "")
+                                    ++ (if checked then " is-checked" else "")
+                                )
+                            , Evt.onClick (ToggleSplitFile path)
+                            ]
+                            [ span [ Attr.class "vsc-tui-ptr" ] [ text (if isCur then "▸ " else "  ") ]
+                            , span [ Attr.class "vsc-tui-box" ] [ text (if checked then "[x] " else "[ ] ") ]
+                            , span [] [ text path ]
+                            ]
+                    )
+                    tui.files
+                )
+            , div [ Attr.class "vsc-tui-diff" ]
+                (if List.isEmpty diffLines then
+                    [ div [ Attr.class "ansi-dim" ] [ text "(no diff preview)" ] ]
+
+                 else
+                    List.map (\spans -> div [] (List.map renderSpan spans)) diffLines
+                )
+            ]
+        , div [ Attr.class "vsc-tui-foot" ]
+            [ span [ Attr.class (if canConfirm then "ansi-green" else "ansi-byellow") ]
+                [ text
+                    ("First commit: "
+                        ++ String.fromInt selectedCount
+                        ++ "/"
+                        ++ String.fromInt totalCount
+                        ++ " file(s)"
+                        ++ (if canConfirm then
+                                ""
+
+                            else
+                                " — select at least 1, not all"
+                           )
+                    )
+                ]
+            , div [ Attr.class "vsc-tui-actions" ]
+                [ button
+                    [ Attr.class "vsc-tui-btn btn-confirm"
+                    , Attr.disabled (not canConfirm)
+                    , Evt.onClick ConfirmSplit
                     ]
-               )
-            ++ [ div [ Attr.class "t-live-row" ]
-                    [ span [ Attr.class "t-prompt" ] promptHtml
-                    , input
-                        [ Attr.id "terminal-input"
-                        , Attr.class "t-live-input mono"
-                        , Attr.type_ "text"
-                        , Attr.value cfg.termInput
-                        , Attr.autocomplete False
-                        , Attr.spellcheck False
-                        , Evt.onInput TerminalInputChanged
-                        , Evt.preventDefaultOn "keydown" keyDecoder
-                        ]
-                        []
+                    [ text "[c] confirm" ]
+                , button
+                    [ Attr.class "vsc-tui-btn"
+                    , Evt.onClick CancelSplit
                     ]
-               ]
-        )
+                    [ text "[q] cancel" ]
+                ]
+            ]
+        ]
 
 
 viewTermEntry : RepoState -> TermEntry -> Html Msg

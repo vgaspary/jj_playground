@@ -19,7 +19,7 @@ import Set exposing (Set)
 import View.Inspector as Inspector
 import View.Layout as Layout
 import View.Timeline as Timeline
-import View.Types exposing (CenterTab(..), DescribeBuffer, Msg(..), SplitPickerState, TermEntry, Theme(..), ViewMode(..))
+import View.Types exposing (CenterTab(..), DescribeBuffer, Msg(..), SplitTuiState, TermEntry, Theme(..), ViewMode(..))
 import View.VsCode as VsCode
 
 
@@ -75,7 +75,7 @@ type alias Model =
     , theme : Theme
     , showRosettaModal : Bool
     , rebaseTodoModal : Maybe (List TodoItem)
-    , splitPickerModal : Maybe SplitPickerState
+    , splitTui : Maybe SplitTuiState
     }
 
 
@@ -150,7 +150,7 @@ init flags =
             , theme = initialTheme
             , showRosettaModal = False
             , rebaseTodoModal = Nothing
-            , splitPickerModal = Nothing
+            , splitTui = Nothing
             }
     in
     ( model, focusElement "terminal-input" )
@@ -267,11 +267,13 @@ update msg model =
             if model.describeBuffer /= Nothing then
                 cancelDescribeBuffer model
 
-            else if model.showRosettaModal || model.rebaseTodoModal /= Nothing || model.splitPickerModal /= Nothing then
+            else if model.splitTui /= Nothing then
+                cancelSplitTui model
+
+            else if model.showRosettaModal || model.rebaseTodoModal /= Nothing then
                 ( { model
                     | showRosettaModal = False
                     , rebaseTodoModal = Nothing
-                    , splitPickerModal = Nothing
                   }
                 , focusElement "terminal-input"
                 )
@@ -419,87 +421,138 @@ update msg model =
         CancelRebaseTodo ->
             ( { model | rebaseTodoModal = Nothing }, focusElement "terminal-input" )
 
-        ToggleSplitFile path ->
-            case model.splitPickerModal of
+        SplitTuiMove delta ->
+            case model.splitTui of
                 Nothing ->
                     ( model, Cmd.none )
 
-                Just picker ->
+                Just tui ->
                     let
+                        maxIdx =
+                            max 0 (List.length tui.files - 1)
+
+                        nextCursor =
+                            clamp 0 maxIdx (tui.cursor + delta)
+                    in
+                    ( { model | splitTui = Just { tui | cursor = nextCursor } }, Cmd.none )
+
+        SplitTuiToggleCurrent ->
+            case model.splitTui of
+                Nothing ->
+                    ( model, Cmd.none )
+
+                Just tui ->
+                    case List.drop tui.cursor tui.files |> List.head of
+                        Nothing ->
+                            ( model, Cmd.none )
+
+                        Just path ->
+                            let
+                                nextSelected =
+                                    if List.member path tui.selected then
+                                        List.filter (\p -> p /= path) tui.selected
+
+                                    else
+                                        path :: tui.selected
+                            in
+                            ( { model | splitTui = Just { tui | selected = nextSelected } }, Cmd.none )
+
+        ToggleSplitFile path ->
+            case model.splitTui of
+                Nothing ->
+                    ( model, Cmd.none )
+
+                Just tui ->
+                    let
+                        nextCursor =
+                            tui.files
+                                |> List.indexedMap (\i f -> ( i, f ))
+                                |> List.filterMap (\( i, f ) -> if f == path then Just i else Nothing)
+                                |> List.head
+                                |> Maybe.withDefault tui.cursor
+
                         nextSelected =
-                            if List.member path picker.selected then
-                                List.filter (\p -> p /= path) picker.selected
+                            if List.member path tui.selected then
+                                List.filter (\p -> p /= path) tui.selected
 
                             else
-                                path :: picker.selected
+                                path :: tui.selected
                     in
-                    ( { model | splitPickerModal = Just { picker | selected = nextSelected } }, Cmd.none )
-
-        SplitMessageChanged msgText ->
-            case model.splitPickerModal of
-                Nothing ->
-                    ( model, Cmd.none )
-
-                Just picker ->
-                    ( { model | splitPickerModal = Just { picker | message = msgText } }, Cmd.none )
+                    ( { model | splitTui = Just { tui | selected = nextSelected, cursor = nextCursor } }, Cmd.none )
 
         ConfirmSplit ->
-            case ( model.splitPickerModal, model.repoState ) of
-                ( Just picker, InJj jj ) ->
+            case ( model.splitTui, model.repoState ) of
+                ( Just tui, InJj jj ) ->
                     let
-                        ( nextJj, res ) =
-                            Jj.applySplit picker.commitId picker.selected (if picker.message == "" then Nothing else Just picker.message) jj
-
-                        entry =
-                            { prompt = Nothing
-                            , command = Nothing
-                            , lines = res.output
-                            , isError = res.isError
-                            }
+                        valid =
+                            List.length tui.selected > 0 && List.length tui.selected < List.length tui.files
                     in
-                    finalizeStateUpdate
-                        { model
-                            | repoState = InJj nextJj
-                            , splitPickerModal = Nothing
-                            , termEntries = model.termEntries ++ [ entry ]
-                        }
-                        []
-                        (Just "terminal-input")
+                    if not valid then
+                        ( model, Cmd.none )
 
-                ( Just picker, InColocated col ) ->
+                    else
+                        let
+                            ( nextJj, res ) =
+                                Jj.applySplit tui.commitId tui.selected tui.message jj
+
+                            entry =
+                                { prompt = Nothing
+                                , command = Nothing
+                                , lines = res.output
+                                , isError = res.isError
+                                }
+                        in
+                        finalizeStateUpdate
+                            { model
+                                | repoState = InJj nextJj
+                                , splitTui = Nothing
+                                , termEntries = model.termEntries ++ [ entry ]
+                            }
+                            res.uiActions
+                            (Just "terminal-input")
+
+                ( Just tui, InColocated col ) ->
                     case col.jj of
                         Just jj ->
                             let
-                                ( nextJj, res ) =
-                                    Jj.applySplit picker.commitId picker.selected Nothing jj
-
-                                nextGit =
-                                    Colocated.syncJjToGit col.git nextJj
-
-                                entry =
-                                    { prompt = Nothing
-                                    , command = Nothing
-                                    , lines = res.output
-                                    , isError = res.isError
-                                    }
+                                valid =
+                                    List.length tui.selected > 0 && List.length tui.selected < List.length tui.files
                             in
-                            finalizeStateUpdate
-                                { model
-                                    | repoState = InColocated { col | jj = Just nextJj, git = nextGit }
-                                    , splitPickerModal = Nothing
-                                    , termEntries = model.termEntries ++ [ entry ]
-                                }
-                                []
-                                (Just "terminal-input")
+                            if not valid then
+                                ( model, Cmd.none )
+
+                            else
+                                let
+                                    ( nextJj, res ) =
+                                        Jj.applySplit tui.commitId tui.selected tui.message jj
+
+                                    nextGit =
+                                        Colocated.syncJjToGit col.git nextJj
+
+                                    entry =
+                                        { prompt = Nothing
+                                        , command = Nothing
+                                        , lines = res.output
+                                        , isError = res.isError
+                                        }
+                                in
+                                finalizeStateUpdate
+                                    { model
+                                        | repoState = InColocated { col | jj = Just nextJj, git = nextGit }
+                                        , splitTui = Nothing
+                                        , termEntries = model.termEntries ++ [ entry ]
+                                    }
+                                    res.uiActions
+                                    (Just "terminal-input")
 
                         Nothing ->
-                            ( { model | splitPickerModal = Nothing }, Cmd.none )
+                            ( { model | splitTui = Nothing }, focusElement "terminal-input" )
 
                 _ ->
-                    ( { model | splitPickerModal = Nothing }, Cmd.none )
+                    ( { model | splitTui = Nothing }, focusElement "terminal-input" )
 
         CancelSplit ->
-            ( { model | splitPickerModal = Nothing }, focusElement "terminal-input" )
+            cancelSplitTui model
 
 
 loadChapter : String -> Model -> ( Model, Cmd Msg )
@@ -536,8 +589,8 @@ loadChapter chId model =
                 , copiedCmd = Nothing
                 , showRosettaModal = False
                 , rebaseTodoModal = Nothing
-                , splitPickerModal = Nothing
-              }
+                , splitTui = Nothing
+                }
             , Cmd.batch [ scrollIntoView ("chapter-" ++ ch.id), focusElement "terminal-input" ]
             )
 
@@ -569,8 +622,8 @@ loadSandbox sbId model =
                 , copiedCmd = Nothing
                 , showRosettaModal = False
                 , rebaseTodoModal = Nothing
-                , splitPickerModal = Nothing
-              }
+                , splitTui = Nothing
+                }
             , focusElement "terminal-input"
             )
 
@@ -731,6 +784,24 @@ cancelDescribeBuffer model =
     )
 
 
+cancelSplitTui : Model -> ( Model, Cmd Msg )
+cancelSplitTui model =
+    let
+        entry =
+            { prompt = Nothing
+            , command = Nothing
+            , lines = [ [ Engine.Types.dim "Split cancelled." ] ]
+            , isError = False
+            }
+    in
+    ( { model
+        | splitTui = Nothing
+        , termEntries = model.termEntries ++ [ entry ]
+      }
+    , Cmd.batch [ scrollToBottom "terminal-output", focusElement "terminal-input" ]
+    )
+
+
 finalizeStateUpdate : Model -> List UiAction -> Maybe String -> ( Model, Cmd Msg )
 finalizeStateUpdate model actions defaultFocus =
     let
@@ -769,6 +840,7 @@ finalizeStateUpdate model actions defaultFocus =
                                 , shortId = info.shortId
                                 , filename = "editor-" ++ info.shortId ++ ".jjdescription"
                                 , draft = info.initialText
+                                , mode = info.mode
                                 }
                       }
                     , Just "code-editor-textarea"
@@ -777,17 +849,19 @@ finalizeStateUpdate model actions defaultFocus =
                 OpenInteractiveRebase todos ->
                     ( { m | rebaseTodoModal = Just todos }, focusTarget )
 
-                OpenSplitPicker cid files ->
+                OpenSplitTui info ->
                     ( { m
-                        | splitPickerModal =
+                        | centerTab = TabTerminal
+                        , splitTui =
                             Just
-                                { commitId = cid
-                                , files = files
-                                , selected = List.take 1 files
-                                , message = ""
+                                { commitId = info.commitId
+                                , files = info.files
+                                , selected = List.take 1 info.files
+                                , cursor = 0
+                                , message = info.message
                                 }
                       }
-                    , focusTarget
+                    , Just "split-tui"
                     )
 
                 RebaseNote note ->
@@ -1035,6 +1109,7 @@ view model =
                 , termEntries = model.termEntries
                 , termInput = model.termInput
                 , completionHints = model.completionHints
+                , splitTui = model.splitTui
                 , statusRight = statusRight
                 , isSandbox = activeSandbox /= Nothing
                 }
@@ -1056,12 +1131,6 @@ view model =
         , case model.rebaseTodoModal of
             Just todos ->
                 Inspector.viewInteractiveRebaseModal todos
-
-            Nothing ->
-                Html.text ""
-        , case model.splitPickerModal of
-            Just picker ->
-                Inspector.viewSplitPickerModal picker
 
             Nothing ->
                 Html.text ""

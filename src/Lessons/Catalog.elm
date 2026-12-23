@@ -239,7 +239,7 @@ ch01FreshClone =
     , steps =
         [ { id = "c1-edit"
           , title = "Edit config.json"
-          , instruction = "Change port 3000 to 8080 right in the terminal — no branch, no staging area."
+          , instruction = "Change port 3000 to 8080 right in the editor (Ctrl+S to save) or in the terminal — no branch, no staging area."
           , exampleCmd = \_ -> "sed -i 's/3000/8080/' config.json"
           , check = \ctx -> jjAnyCommitContains "config.json" "8080" ctx.repo
           }
@@ -333,7 +333,7 @@ ch02Interruption =
           }
         , { id = "c2-fix"
           , title = "Apply the hotfix"
-          , instruction = "Lower timeoutMs from 5000 to 1000 in config.json."
+          , instruction = "Lower timeoutMs from 5000 to 1000 in config.json (edit directly + Ctrl+S, or run sed below)."
           , exampleCmd = \_ -> "sed -i 's/5000/1000/' config.json"
           , check = \ctx -> jjAnyCommitContains "config.json" "1000" ctx.repo
           }
@@ -523,7 +523,7 @@ ch04SplitCommit =
           }
         , { id = "c4-split"
           , title = "Split config.json into its own commit"
-          , instruction = "Pass config.json to jj split — utils.ts stays neatly in the second commit (or omit the file arg for a picker)."
+          , instruction = "Pass config.json to jj split — utils.ts stays neatly in the second commit (or run bare jj split for the in-terminal :builtin TUI)."
           , exampleCmd = \_ -> "jj split config.json -m \"bump port to 8080\""
           , check =
                 \ctx ->
@@ -832,7 +832,7 @@ ch07FirstClassConflicts =
           }
         , { id = "c7-resolve"
           , title = "Resolve once — feat 2 clears automatically"
-          , instruction = "Open config.json in the editor (click [Edit]) and set clean port 9090, or run the command below."
+          , instruction = "Edit config.json directly in the editor (Ctrl+S to save) and set clean port 9090, or run the command below."
           , exampleCmd = \_ -> "echo '{\"service\": \"pulse-api\", \"port\": 9090, \"timeoutMs\": 5000}' > config.json"
           , check = \ctx -> jjHasNoConflicts ctx.repo && jjAnyCommitContains "config.json" "9090" ctx.repo
           }
@@ -990,7 +990,7 @@ ch09TimeTravel =
           }
         , { id = "c9-oplog"
           , title = "Inspect the operation log"
-          , instruction = "Run jj op log (or open the OP LOG tab below) to see every atomic snapshot."
+          , instruction = "Run jj op log (or open the Op log tab below) to see every atomic snapshot."
           , exampleCmd = \_ -> "jj op log"
           , check = \ctx -> ranPrefix "jj op log" ctx
           }
@@ -1497,13 +1497,16 @@ sandboxPresets =
 rosettaStone : List RosettaEntry
 rosettaStone =
     [ { category = "Everyday", gitCmd = "git status", jjCmd = "jj st", note = "Always snapshotted — no staging area" }
-    , { category = "Everyday", gitCmd = "git log --oneline --graph --all", jjCmd = "jj log", note = "Concise DAG by default with Change IDs" }
-    , { category = "Everyday", gitCmd = "git add . && git commit -m \"msg\"", jjCmd = "jj commit -m \"msg\"", note = "Or `jj describe -m \"msg\"` + `jj new`" }
+    , { category = "Everyday", gitCmd = "git log --oneline --graph --all", jjCmd = "jj log [-n N] [-p]", note = "Concise DAG by default with Change IDs" }
+    , { category = "Everyday", gitCmd = "git show <rev>", jjCmd = "jj show [rev]", note = "Commit metadata plus colored diff" }
+    , { category = "Everyday", gitCmd = "git add . && git commit -m \"msg\"", jjCmd = "jj commit [-m \"msg\"]", note = "Bare jj commit or jj describe opens the editor" }
     , { category = "Everyday", gitCmd = "git commit --amend", jjCmd = "jj squash (or jj describe)", note = "Edit files directly inside any commit" }
+    , { category = "Everyday", gitCmd = "git checkout -- <file>", jjCmd = "jj restore [--from rev] [files]", note = "Discard edits or restore from any revision" }
     , { category = "Context", gitCmd = "git stash && git switch main", jjCmd = "jj new main", note = "Your WIP stays safely in its own commit" }
     , { category = "Context", gitCmd = "git switch <branch>", jjCmd = "jj edit <rev>", note = "No branch name required" }
+    , { category = "Context", gitCmd = "git checkout HEAD~1 / HEAD@{1}", jjCmd = "jj prev / jj next [--edit]", note = "Walk up/down a linear stack effortlessly" }
     , { category = "Rewrite", gitCmd = "git rebase -i HEAD~3 (edit)", jjCmd = "jj edit <rev>", note = "Descendants auto-rebase on every edit" }
-    , { category = "Rewrite", gitCmd = "git reset HEAD~1 (split)", jjCmd = "jj split <files>", note = "Works on any commit, not just HEAD" }
+    , { category = "Rewrite", gitCmd = "git reset HEAD~1 (split)", jjCmd = "jj split [-r rev] [files]", note = "Bare jj split launches :builtin terminal TUI" }
     , { category = "Rewrite", gitCmd = "git rebase --onto new old tip", jjCmd = "jj rebase -r <rev> -d <dst>", note = "Plucks 1 commit, stitches children cleanly" }
     , { category = "Rewrite", gitCmd = "git commit --fixup + rebase -i --autosquash", jjCmd = "jj absorb", note = "Auto-routes every file fix to its owner" }
     , { category = "Safety", gitCmd = "git reflog + reset --hard", jjCmd = "jj undo / jj op restore <op>", note = "Atomic whole-repo operation log" }

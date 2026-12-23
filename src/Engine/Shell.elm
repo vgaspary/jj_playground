@@ -602,11 +602,12 @@ cmdHelp state =
 
                 InJj _ ->
                     [ [ bold Magenta "jj commands:" ]
-                    , plain "  jj log [-r <revset>], status, diff [-r <rev>]"
-                    , plain "  jj describe -m \"...\", new [revs...], commit -m \"...\", edit <rev>"
-                    , plain "  jj squash [--into <rev>], split [<files...>] [-m \"...\"]"
+                    , plain "  jj log [-r <revset>] [-n N] [-p], status, diff [-r <rev>] [--stat], show [rev]"
+                    , plain "  jj describe [-r <rev>] [-m \"...\"], new [revs...], commit [-m \"...\"]"
+                    , plain "  jj edit <rev>, prev/next [--edit] [N], restore [--from rev] [files], duplicate [rev]"
+                    , plain "  jj squash [--into <rev>], split [-r rev] [files...] [-m \"...\"]"
                     , plain "  jj rebase -s|-r|-b <src> -d <dst>, absorb, abandon [revset]"
-                    , plain "  jj op log, undo, op restore <op-id>"
+                    , plain "  jj op log [-n N], undo, op restore <op-id>"
                     , plain "  jj bookmark create|set|list|move|delete, git fetch, git push -b|-c"
                     ]
 

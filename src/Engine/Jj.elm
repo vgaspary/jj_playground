@@ -731,6 +731,21 @@ runJjCommand args repo =
         "diff" :: rest ->
             ( repo, cmdDiff rest repo )
 
+        "show" :: rest ->
+            ( repo, cmdShow rest repo )
+
+        "prev" :: rest ->
+            cmdPrev rest repo
+
+        "next" :: rest ->
+            cmdNext rest repo
+
+        "restore" :: rest ->
+            cmdRestore rest repo
+
+        "duplicate" :: rest ->
+            cmdDuplicate rest repo
+
         "describe" :: rest ->
             cmdDescribe rest repo
 
@@ -785,7 +800,7 @@ runJjCommand args repo =
         unknown :: _ ->
             ( repo
             , errorLines
-                ("Unknown jj command '" ++ unknown ++ "'. Try: log, status, diff, describe, new, commit, edit, squash, split, rebase, absorb, abandon, undo, op log, bookmark, git fetch/push.")
+                ("Unknown jj command '" ++ unknown ++ "'. Try: log, status, diff, show, describe, new, commit, edit, prev, next, restore, duplicate, squash, split, rebase, absorb, abandon, undo, op log, bookmark, git fetch/push.")
             )
 
 
@@ -793,22 +808,26 @@ cmdHelp : CommandResult
 cmdHelp =
     resultWithLines
         [ [ bold Magenta "Available jj commands:" ]
-        , plain "  jj log [-r <revset>]           Show commit graph (supports revsets!)"
-        , plain "  jj status                      Show working copy (@) changes & conflicts"
-        , plain "  jj diff [-r <rev>]             Show diff for working copy or revision"
-        , plain "  jj describe [-r <rev>] [-m msg]  Set description (opens editor if -m omitted)"
-        , plain "  jj new [revs...] [-m msg]      Create a new commit (multi-parent megamerge supported)"
-        , plain "  jj commit [-m msg]             Describe @ and start a new empty @"
-        , plain "  jj edit <rev>                  Point working copy (@) directly at <rev>"
-        , plain "  jj squash [--into <rev>]       Move changes from @ into parent or target"
-        , plain "  jj split [<files...>] [-m msg] Split commit into two commits"
-        , plain "  jj rebase -s|-r|-b X -d Y      Rebase subtree (-s), single commit (-r), or branch (-b)"
-        , plain "  jj absorb                      Route each changed file in @ to its owning ancestor"
-        , plain "  jj abandon [revset]            Remove commit(s) and reparent children"
-        , plain "  jj op log / jj undo            Inspect operation history or undo last op"
-        , plain "  jj op restore <op-id>          Restore repo atomically to an earlier operation"
-        , plain "  jj bookmark create|set|list    Manage bookmarks (branches)"
-        , plain "  jj git fetch / jj git push     Sync with simulated origin remote"
+        , plain "  jj log [-r <revset>] [-n N] [-p]  Show commit graph (revsets, limit, patches)"
+        , plain "  jj status                         Show working copy (@) changes & conflicts"
+        , plain "  jj diff [-r <rev>] [--stat]       Show diff or concise file summary"
+        , plain "  jj show [rev]                     Show commit metadata and full diff"
+        , plain "  jj describe [-r <rev>] [-m msg]   Set description (opens editor if -m omitted)"
+        , plain "  jj new [revs...] [-m msg]         Create a new commit (megamerge supported)"
+        , plain "  jj commit [-m msg]                Describe @ (or open editor) and start empty @"
+        , plain "  jj edit <rev>                     Point working copy (@) directly at <rev>"
+        , plain "  jj prev / jj next [--edit] [N]    Step down/up a linear stack"
+        , plain "  jj restore [--from rev] [files]   Restore files in @ from parent or <rev>"
+        , plain "  jj duplicate [rev]                Duplicate a commit with a fresh Change ID"
+        , plain "  jj squash [--into <rev>]          Move changes from @ into parent or target"
+        , plain "  jj split [-r rev] [files] [-m m]  Split commit (:builtin TUI or file args)"
+        , plain "  jj rebase -s|-r|-b X -d Y         Rebase subtree (-s), single (-r), or branch (-b)"
+        , plain "  jj absorb                         Route each changed file in @ to its owner"
+        , plain "  jj abandon [revset]               Remove commit(s) and reparent children"
+        , plain "  jj op log [-n N] / jj undo        Inspect operation history or undo last op"
+        , plain "  jj op restore <op-id>             Restore repo atomically to an earlier op"
+        , plain "  jj bookmark create|set|list       Manage bookmarks (branches)"
+        , plain "  jj git fetch / jj git push        Sync with simulated origin remote"
         ]
 
 
@@ -983,11 +1002,11 @@ formatLogEntries repo =
         allIds =
             topoSortNewestFirst repo |> List.map .changeId
     in
-    renderLogGraph repo allIds
+    renderLogGraph False repo allIds
 
 
-renderLogGraph : JjRepo -> List String -> List { changeId : String, lines : List TermLine }
-renderLogGraph repo orderedIds =
+renderLogGraph : Bool -> JjRepo -> List String -> List { changeId : String, lines : List TermLine }
+renderLogGraph showPatch repo orderedIds =
     let
         prefixes =
             shortestPrefixes repo
@@ -1308,12 +1327,26 @@ renderLogGraph repo orderedIds =
                                                 in
                                                 ( conn, updated )
 
+                        patchLines =
+                            if showPatch then
+                                let
+                                    railPrefix =
+                                        List.repeat (List.length nextLanes) (dim "│ ")
+                                            ++ [ ansi Default "  " ]
+                                in
+                                commitDiffLines cid repo
+                                    |> List.map (\dl -> railPrefix ++ dl)
+
+                            else
+                                []
+
                         entry =
                             { changeId = cid
                             , lines =
                                 [ nodePrefix ++ [ ansi Default " " ] ++ chgSpans ++ bmSpans ++ cidSpans ++ conflictSpan
                                 , connPrefix ++ [ ansi Default " " ] ++ emptySpan ++ descSpan
                                 ]
+                                    ++ patchLines
                             }
                     in
                     ( nextLanes, restIds, entry :: acc )
@@ -1328,6 +1361,17 @@ cmdLog args repo =
         maybeRevset =
             findFlagValue "-r" args
 
+        maybeLimit =
+            case findFlagValue "-n" args of
+                Just s ->
+                    String.toInt s
+
+                Nothing ->
+                    findFlagValue "--limit" args |> Maybe.andThen String.toInt
+
+        showPatch =
+            List.member "-p" args || List.member "--patch" args
+
         revsetRes =
             case maybeRevset of
                 Nothing ->
@@ -1341,11 +1385,20 @@ cmdLog args repo =
             errorLines err
 
         Ok matchedIds ->
-            if List.isEmpty matchedIds then
+            let
+                limitedIds =
+                    case maybeLimit of
+                        Just n ->
+                            List.take (max 0 n) matchedIds
+
+                        Nothing ->
+                            matchedIds
+            in
+            if List.isEmpty limitedIds then
                 resultWithLines [ [ dim "(no commits matched revset)" ] ]
 
             else
-                resultWithLines (renderLogGraph repo matchedIds |> List.concatMap .lines)
+                resultWithLines (renderLogGraph showPatch repo limitedIds |> List.concatMap .lines)
 
 
 formatChangeId : Dict String Int -> String -> List Engine.Types.AnsiSpan
@@ -1359,26 +1412,481 @@ formatChangeId prefixes cid =
     ]
 
 
+diffStatLines : JjCommit -> JjRepo -> List TermLine
+diffStatLines commit repo =
+    let
+        pTree =
+            parentTreeOf commit repo
+
+        changed =
+            filesChangedInCommit commit repo
+
+        rowFor path =
+            case ( Dict.get path pTree, Dict.get path commit.files ) of
+                ( _, Just (Conflict _) ) ->
+                    [ bold BrightRed ("C " ++ path), ansi Red " (conflict)" ]
+
+                ( Nothing, Just _ ) ->
+                    [ ansi Green ("A " ++ path) ]
+
+                ( Just _, Nothing ) ->
+                    [ ansi Red ("D " ++ path) ]
+
+                _ ->
+                    [ ansi Cyan ("M " ++ path) ]
+
+        count =
+            List.length changed
+    in
+    if count == 0 then
+        [ [ dim "(no changes)" ] ]
+
+    else
+        List.map rowFor changed
+            ++ [ [ dim (String.fromInt count ++ " file(s) changed") ] ]
+
+
 cmdDiff : List String -> JjRepo -> CommandResult
 cmdDiff args repo =
     let
+        isStat =
+            List.member "--stat" args || List.member "--summary" args || List.member "-s" args
+
+        positional =
+            stripFlagsWithValues [ "-r" ] args
+                |> List.filter (\a -> a /= "--stat" && a /= "--summary" && a /= "-s")
+
         targetExpr =
-            findFlagValue "-r" args |> Maybe.withDefault "@"
+            case findFlagValue "-r" args of
+                Just r ->
+                    r
+
+                Nothing ->
+                    List.head positional |> Maybe.withDefault "@"
     in
     case resolveOne targetExpr repo of
         Err err ->
             errorLines err
 
         Ok cid ->
-            let
-                lines =
-                    commitDiffLines cid repo
-            in
-            if List.isEmpty lines then
-                resultWithLines [ [ dim "(empty diff)" ] ]
+            if isStat then
+                case Dict.get cid repo.commits of
+                    Nothing ->
+                        errorLines "Commit not found."
+
+                    Just c ->
+                        resultWithLines (diffStatLines c repo)
 
             else
-                resultWithLines lines
+                let
+                    lines =
+                        commitDiffLines cid repo
+                in
+                if List.isEmpty lines then
+                    resultWithLines [ [ dim "(empty diff)" ] ]
+
+                else
+                    resultWithLines lines
+
+
+cmdShow : List String -> JjRepo -> CommandResult
+cmdShow args repo =
+    let
+        positional =
+            stripFlagsWithValues [ "-r" ] args
+
+        targetExpr =
+            case findFlagValue "-r" args of
+                Just r ->
+                    r
+
+                Nothing ->
+                    List.head positional |> Maybe.withDefault "@"
+    in
+    case resolveOne targetExpr repo of
+        Err err ->
+            errorLines err
+
+        Ok cid ->
+            case Dict.get cid repo.commits of
+                Nothing ->
+                    errorLines "Commit not found."
+
+                Just c ->
+                    let
+                        prefixes =
+                            shortestPrefixes repo
+
+                        bms =
+                            bookmarksForCommit repo c.changeId
+
+                        bmLine =
+                            if List.isEmpty bms then
+                                []
+
+                            else
+                                [ [ ansi Default "Bookmarks: ", ansi Magenta (String.join " " bms) ] ]
+
+                        isWc =
+                            c.changeId == repo.workingCopyId
+
+                        header =
+                            [ [ ansi Default "Commit ID: "
+                              , bold (if isWc then BrightBlue else Blue) (String.left 1 c.commitId)
+                              , dim (String.dropLeft 1 c.commitId)
+                              ]
+                            , [ ansi Default "Change ID: " ] ++ formatChangeId prefixes c.changeId
+                            ]
+                                ++ bmLine
+                                ++ [ []
+                                   , if c.description == "" then
+                                        [ ansi (if isCommitEmpty c repo then Green else BrightYellow) "    (no description set)" ]
+
+                                     else
+                                        [ ansi Default ("    " ++ c.description) ]
+                                   , []
+                                   ]
+
+                        diffLines =
+                            commitDiffLines cid repo
+
+                        body =
+                            if List.isEmpty diffLines then
+                                [ [ dim "(empty diff)" ] ]
+
+                            else
+                                diffLines
+                    in
+                    resultWithLines (header ++ body)
+
+
+cmdPrev : List String -> JjRepo -> ( JjRepo, CommandResult )
+cmdPrev args repo =
+    let
+        editMode =
+            List.member "--edit" args || List.member "-e" args
+
+        offset =
+            args
+                |> List.filter (\a -> a /= "--edit" && a /= "-e")
+                |> List.head
+                |> Maybe.andThen String.toInt
+                |> Maybe.withDefault 1
+                |> max 1
+
+        walkParent cid steps =
+            if steps <= 0 then
+                Ok cid
+
+            else
+                case Dict.get cid repo.commits |> Maybe.map .parents of
+                    Just (p :: _) ->
+                        walkParent p (steps - 1)
+
+                    _ ->
+                        Err "Already at root commit — no earlier parent."
+    in
+    case walkParent repo.workingCopyId offset of
+        Err e ->
+            ( repo, errorLines e )
+
+        Ok targetId ->
+            moveWorkingCopyTo "prev" editMode targetId repo
+
+
+cmdNext : List String -> JjRepo -> ( JjRepo, CommandResult )
+cmdNext args repo =
+    let
+        editMode =
+            List.member "--edit" args || List.member "-e" args
+
+        offset =
+            args
+                |> List.filter (\a -> a /= "--edit" && a /= "-e")
+                |> List.head
+                |> Maybe.andThen String.toInt
+                |> Maybe.withDefault 1
+                |> max 1
+
+        walkChild cid steps =
+            if steps <= 0 then
+                Ok cid
+
+            else
+                case childrenOf cid repo of
+                    [] ->
+                        Err "No child commit to move to."
+
+                    [ single ] ->
+                        walkChild single (steps - 1)
+
+                    _ ->
+                        Err "Ambiguous next commit: multiple children exist. Use 'jj edit <rev>' or 'jj new <rev>'."
+    in
+    case walkChild repo.workingCopyId offset of
+        Err e ->
+            ( repo, errorLines e )
+
+        Ok targetId ->
+            moveWorkingCopyTo "next" editMode targetId repo
+
+
+moveWorkingCopyTo : String -> Bool -> String -> JjRepo -> ( JjRepo, CommandResult )
+moveWorkingCopyTo cmdName editMode targetId repo =
+    case Dict.get targetId repo.commits of
+        Nothing ->
+            ( repo, errorLines "Target commit not found." )
+
+        Just target ->
+            if editMode then
+                if target.immutable then
+                    ( repo, errorLines ("Commit " ++ String.left 4 targetId ++ " is immutable and cannot be edited directly.") )
+
+                else
+                    let
+                        r1 =
+                            { repo | workingCopyId = targetId }
+                                |> recordOp (cmdName ++ " --edit " ++ String.left 4 targetId)
+
+                        prefixes =
+                            shortestPrefixes r1
+                    in
+                    ( r1
+                    , resultWithLines
+                        [ [ ansi Default "Working copy  (@) now at: " ]
+                            ++ formatCommitSummary r1 prefixes target (isCommitEmpty target r1) True
+                        ]
+                    )
+
+            else
+                let
+                    cleanedCommits =
+                        case workingCopyCommit repo of
+                            Just wc ->
+                                if wc.changeId /= targetId && not wc.immutable && isCommitEmpty wc repo then
+                                    Dict.remove wc.changeId repo.commits
+                                        |> Dict.map
+                                            (\_ c ->
+                                                if List.member wc.changeId c.parents then
+                                                    { c
+                                                        | parents =
+                                                            List.concatMap
+                                                                (\p ->
+                                                                    if p == wc.changeId then
+                                                                        wc.parents
+
+                                                                    else
+                                                                        [ p ]
+                                                                )
+                                                                c.parents
+                                                    }
+
+                                                else
+                                                    c
+                                            )
+
+                                else
+                                    repo.commits
+
+                            Nothing ->
+                                repo.commits
+
+                    ( newChgId, r1 ) =
+                        nextChangeId (cmdName ++ ":" ++ targetId) repo
+
+                    ( newCid, r2 ) =
+                        nextCommitId newChgId r1
+
+                    newWc =
+                        { changeId = newChgId
+                        , commitId = newCid
+                        , parents = [ targetId ]
+                        , description = ""
+                        , files = target.files
+                        , immutable = False
+                        , timestamp = r2.stepCounter
+                        }
+
+                    r3 =
+                        { r2
+                            | commits = Dict.insert newChgId newWc cleanedCommits
+                            , workingCopyId = newChgId
+                        }
+                            |> recordOp (cmdName ++ " to " ++ String.left 4 targetId)
+
+                    prefixes =
+                        shortestPrefixes r3
+                in
+                ( r3
+                , resultWithLines
+                    [ [ ansi Default "Working copy  (@) now at: " ]
+                        ++ formatCommitSummary r3 prefixes newWc True True
+                    , [ ansi Default "Parent commit (@-): " ]
+                        ++ formatCommitSummary r3 prefixes target (isCommitEmpty target r3) False
+                    ]
+                )
+
+
+cmdRestore : List String -> JjRepo -> ( JjRepo, CommandResult )
+cmdRestore args repo =
+    case workingCopyCommit repo of
+        Nothing ->
+            ( repo, errorLines "No working copy commit." )
+
+        Just wc ->
+            if wc.immutable then
+                ( repo, errorLines "Working copy commit is immutable." )
+
+            else
+                let
+                    maybeFrom =
+                        case findFlagValue "--from" args of
+                            Just f ->
+                                Just f
+
+                            Nothing ->
+                                findFlagValue "-f" args
+
+                    fileArgs =
+                        stripFlagsWithValues [ "--from", "-f" ] args
+
+                    srcTreeRes =
+                        case maybeFrom of
+                            Nothing ->
+                                Ok (parentTreeOf wc repo)
+
+                            Just fromExpr ->
+                                resolveOne fromExpr repo
+                                    |> Result.andThen
+                                        (\fid ->
+                                            case Dict.get fid repo.commits of
+                                                Just fc ->
+                                                    Ok fc.files
+
+                                                Nothing ->
+                                                    Err "Source commit not found."
+                                        )
+                in
+                case srcTreeRes of
+                    Err e ->
+                        ( repo, errorLines e )
+
+                    Ok srcTree ->
+                        let
+                            targetPaths =
+                                if List.isEmpty fileArgs then
+                                    filesChangedInCommit wc repo
+
+                                else
+                                    fileArgs
+                        in
+                        if List.isEmpty targetPaths then
+                            ( repo, resultWithLines [ [ dim "Nothing to restore." ] ] )
+
+                        else
+                            let
+                                oldTree =
+                                    wc.files
+
+                                restoredTree =
+                                    List.foldl
+                                        (\p acc ->
+                                            case Dict.get p srcTree of
+                                                Just v ->
+                                                    Dict.insert p v acc
+
+                                                Nothing ->
+                                                    Dict.remove p acc
+                                        )
+                                        oldTree
+                                        targetPaths
+
+                                ( newCid, r1 ) =
+                                    nextCommitId (wc.changeId ++ ":restore") repo
+
+                                updatedWc =
+                                    { wc | files = restoredTree, commitId = newCid }
+
+                                r2 =
+                                    { r1 | commits = Dict.insert wc.changeId updatedWc r1.commits }
+
+                                ( r3, rebased ) =
+                                    rebaseDescendantsOf wc.changeId oldTree r2
+
+                                r4 =
+                                    recordOp ("restore " ++ String.join ", " targetPaths) r3
+
+                                rebaseNote =
+                                    if rebased > 0 then
+                                        [ [ ansi Cyan ("Rebased " ++ String.fromInt rebased ++ " descendant commit(s).") ] ]
+
+                                    else
+                                        []
+                            in
+                            ( r4
+                            , resultWithLines
+                                ([ [ ansi Green ("Restored " ++ String.fromInt (List.length targetPaths) ++ " file(s): " ++ String.join ", " targetPaths) ] ]
+                                    ++ rebaseNote
+                                )
+                            )
+
+
+cmdDuplicate : List String -> JjRepo -> ( JjRepo, CommandResult )
+cmdDuplicate args repo =
+    let
+        positional =
+            stripFlagsWithValues [ "-r" ] args
+
+        targetExpr =
+            case findFlagValue "-r" args of
+                Just r ->
+                    r
+
+                Nothing ->
+                    List.head positional |> Maybe.withDefault "@"
+    in
+    case resolveOne targetExpr repo of
+        Err e ->
+            ( repo, errorLines e )
+
+        Ok cid ->
+            case Dict.get cid repo.commits of
+                Nothing ->
+                    ( repo, errorLines "Commit not found." )
+
+                Just orig ->
+                    let
+                        ( newChgId, r1 ) =
+                            nextChangeId ("dup:" ++ orig.changeId) repo
+
+                        ( newCid, r2 ) =
+                            nextCommitId newChgId r1
+
+                        dup =
+                            { changeId = newChgId
+                            , commitId = newCid
+                            , parents = orig.parents
+                            , description = orig.description
+                            , files = orig.files
+                            , immutable = False
+                            , timestamp = r2.stepCounter
+                            }
+
+                        r3 =
+                            { r2 | commits = Dict.insert newChgId dup r2.commits }
+                                |> recordOp ("duplicate commit " ++ String.left 4 cid)
+
+                        prefixes =
+                            shortestPrefixes r3
+                    in
+                    ( r3
+                    , resultWithLines
+                        [ [ ansi Default "Duplicated " ]
+                            ++ formatChangeId prefixes orig.changeId
+                            ++ [ ansi Default " as " ]
+                            ++ formatCommitSummary r3 prefixes dup (isCommitEmpty dup r3) False
+                        ]
+                    )
 
 
 cmdDescribe : List String -> JjRepo -> ( JjRepo, CommandResult )

@@ -3,7 +3,6 @@ module Lessons.Catalog exposing
     , chapterById
     , nextChapterAfter
     , rosettaStone
-    , sandboxPresets
     )
 
 import Dict
@@ -18,7 +17,6 @@ import Lessons.Types
         ( Act(..)
         , Chapter
         , RosettaEntry
-        , SandboxPreset
         , StepContext
         )
 
@@ -1389,145 +1387,8 @@ ch12ZeroLockIn =
                             False
           }
         ]
-    , recapNote = "You completed all 12 chapters! .jj/ is gone and .git/ kept every single commit. Jump into the Sandbox anytime to experiment freely."
+    , recapNote = "You completed all 12 chapters! .jj/ is gone and .git/ kept every single commit."
     }
-
-
-
--- ============================================================================
--- SANDBOX PRESETS
--- ============================================================================
-
-
-sandboxPresets : List SandboxPreset
-sandboxPresets =
-    [ { id = "sandbox-jj-stack"
-      , title = "Stacked PRs (jj)"
-      , modeLabel = "jj"
-      , description = "3-commit stack off main — edit, split, rebase, and absorb freely."
-      , initialFile = "src/config.rs"
-      , setup =
-            \() ->
-                let
-                    c0 =
-                        Toy.mkJjCommit { changeSeed = "sb1:0", parents = [], description = "Initial snake game", files = Toy.baseFiles, immutable = True, timestamp = 1 }
-
-                    c1 =
-                        Toy.mkJjCommit { changeSeed = "sb1:1", parents = [ c0.changeId ], description = "feat: widen board to 30", files = Dict.insert "src/config.rs" (Toy.replaceLine "width: 20" "width: 30" Toy.configBase) Toy.baseFiles, immutable = False, timestamp = 2 }
-
-                    c2 =
-                        Toy.mkJjCommit { changeSeed = "sb1:2", parents = [ c1.changeId ], description = "feat: banner v2", files = Dict.insert "src/config.rs" (Toy.replaceLine "width: 20" "width: 30" Toy.configBase) Toy.baseFiles |> Dict.insert "src/main.rs" (Toy.replaceLine "\"SNAKE\"" "\"SNAKE v2\"" Toy.mainBase), immutable = False, timestamp = 3 }
-
-                    wc =
-                        Toy.mkJjCommit { changeSeed = "sb1:wc", parents = [ c2.changeId ], description = "", files = Toy.baseFiles, immutable = False, timestamp = 4 }
-
-                    wcClean =
-                        { wc | files = c2.files }
-                in
-                InJj
-                    (Toy.mkJjRepo
-                        { commits = [ c0, c1, c2, wcClean ]
-                        , workingCopyId = wcClean.changeId
-                        , bookmarks = [ ( "main", c0.changeId ) ]
-                        , remoteBookmarks = [ ( "main@origin", c0.changeId ) ]
-                        , remoteUpstream = Nothing
-                        }
-                    )
-      }
-    , { id = "sandbox-conflict"
-      , title = "Conflict & Megamerge Lab"
-      , modeLabel = "jj"
-      , description = "Diverging branches ready for rebasing, first-class conflicts, and megamerges."
-      , initialFile = "src/config.rs"
-      , setup =
-            \() ->
-                let
-                    c0 =
-                        Toy.mkJjCommit { changeSeed = "sb2:0", parents = [], description = "Initial snake game", files = Toy.baseFiles, immutable = True, timestamp = 1 }
-
-                    m1 =
-                        Toy.mkJjCommit { changeSeed = "sb2:m", parents = [ c0.changeId ], description = "main: width 24", files = Dict.insert "src/config.rs" (Toy.replaceLine "width: 20" "width: 24" Toy.configBase) Toy.baseFiles, immutable = True, timestamp = 2 }
-
-                    fa =
-                        Toy.mkJjCommit { changeSeed = "sb2:a", parents = [ c0.changeId ], description = "feat-a: width 36", files = Dict.insert "src/config.rs" (Toy.replaceLine "width: 20" "width: 36" Toy.configBase) Toy.baseFiles, immutable = False, timestamp = 3 }
-
-                    fb =
-                        Toy.mkJjCommit { changeSeed = "sb2:b", parents = [ c0.changeId ], description = "feat-b: snake banner", files = Dict.insert "src/main.rs" (Toy.replaceLine "\"SNAKE\"" "\"SNAKE+\"" Toy.mainBase) Toy.baseFiles, immutable = False, timestamp = 4 }
-                in
-                InJj
-                    (Toy.mkJjRepo
-                        { commits = [ c0, m1, fa, fb ]
-                        , workingCopyId = fa.changeId
-                        , bookmarks = [ ( "main", m1.changeId ), ( "feat-a", fa.changeId ), ( "feat-b", fb.changeId ) ]
-                        , remoteBookmarks = [ ( "main@origin", m1.changeId ) ]
-                        , remoteUpstream = Nothing
-                        }
-                    )
-      }
-    , { id = "sandbox-colocated"
-      , title = "Colocated Git + jj"
-      , modeLabel = "jj+git"
-      , description = "Run both jj and git side by side on the exact same repository."
-      , initialFile = "src/main.rs"
-      , setup =
-            \() ->
-                let
-                    c0 =
-                        Toy.mkJjCommit { changeSeed = "sb3:0", parents = [], description = "Initial snake game", files = Toy.baseFiles, immutable = True, timestamp = 1 }
-
-                    wc =
-                        Toy.mkJjCommit { changeSeed = "sb3:wc", parents = [ c0.changeId ], description = "", files = Toy.baseFiles, immutable = False, timestamp = 2 }
-
-                    jjRepo =
-                        Toy.mkJjRepo
-                            { commits = [ c0, wc ]
-                            , workingCopyId = wc.changeId
-                            , bookmarks = [ ( "main", c0.changeId ) ]
-                            , remoteBookmarks = [ ( "main@origin", c0.changeId ) ]
-                            , remoteUpstream = Nothing
-                            }
-
-                    baseGit =
-                        Toy.mkGitRepo
-                            { commits = [ Toy.mkGitCommit "sb3:g0" [] "Initial snake game" Toy.baseFiles 1 ]
-                            , branches = []
-                            , remoteBranches = []
-                            , remoteCommits = []
-                            , head = Detached ""
-                            }
-                in
-                InColocated
-                    { git = Colocated.syncJjToGit baseGit jjRepo
-                    , jj = Just jjRepo
-                    , gitSawLogAfterColocate = False
-                    , jjRemoved = False
-                    }
-      }
-    , { id = "sandbox-git"
-      , title = "Classic Git Repo"
-      , modeLabel = "git"
-      , description = "Free play with Git staging, stash, branches, rebase, and cherry-pick."
-      , initialFile = "src/config.rs"
-      , setup =
-            \() ->
-                let
-                    c0 =
-                        Toy.mkGitCommit "sb4:0" [] "Initial snake game" Toy.baseFiles 1
-
-                    c1 =
-                        Toy.mkGitCommit "sb4:1" [ c0.id ] "feat: widen board" (Dict.insert "src/config.rs" (Toy.replaceLine "width: 20" "width: 30" Toy.configBase) Toy.baseFiles) 2
-                in
-                InGit
-                    (Toy.mkGitRepo
-                        { commits = [ c0, c1 ]
-                        , branches = [ ( "main", c0.id ), ( "feat", c1.id ) ]
-                        , remoteBranches = [ ( "origin/main", c0.id ) ]
-                        , remoteCommits = []
-                        , head = Attached "feat"
-                        }
-                    )
-      }
-    ]
 
 
 

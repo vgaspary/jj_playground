@@ -23,6 +23,7 @@ import View.Types exposing (CenterTab(..), DescribeBuffer, Msg(..), SplitTuiStat
 import View.VsCode as VsCode
 
 
+
 -- PORTS
 
 
@@ -337,8 +338,8 @@ update msg model =
                 ModeChapter chId ->
                     loadChapter chId model
 
-                ModeSandbox sbId ->
-                    loadSandbox sbId model
+                ModeComplete ->
+                    loadChapter "colocate-start" model
 
         AdvanceToNextChapter ->
             case model.mode of
@@ -348,20 +349,9 @@ update msg model =
                             loadChapter next.id model
 
                         Nothing ->
-                            loadSandbox "sandbox-jj-stack" model
+                            ( { model | mode = ModeComplete }, Cmd.none )
 
-                ModeSandbox _ ->
-                    ( model, Cmd.none )
-
-        OpenSandbox sbId ->
-            loadSandbox sbId model
-
-        ExitSandbox ->
-            case Catalog.allChapters |> List.head of
-                Just first ->
-                    loadChapter first.id model
-
-                Nothing ->
+                ModeComplete ->
                     ( model, Cmd.none )
 
         ToggleTheme ->
@@ -488,7 +478,14 @@ update msg model =
                         nextCursor =
                             tui.files
                                 |> List.indexedMap (\i f -> ( i, f ))
-                                |> List.filterMap (\( i, f ) -> if f == path then Just i else Nothing)
+                                |> List.filterMap
+                                    (\( i, f ) ->
+                                        if f == path then
+                                            Just i
+
+                                        else
+                                            Nothing
+                                    )
                                 |> List.head
                                 |> Maybe.withDefault tui.cursor
 
@@ -611,42 +608,10 @@ loadChapter chId model =
                 , showRosettaModal = False
                 , rebaseTodoModal = Nothing
                 , splitTui = Nothing
-                }
+              }
             , Cmd.batch [ scrollIntoView ("chapter-" ++ ch.id), focusElement "terminal-input" ]
             )
 
-
-loadSandbox : String -> Model -> ( Model, Cmd Msg )
-loadSandbox sbId model =
-    case List.filter (\p -> p.id == sbId) Catalog.sandboxPresets |> List.head of
-        Nothing ->
-            ( model, Cmd.none )
-
-        Just preset ->
-            let
-                repo =
-                    preset.setup ()
-            in
-            ( { model
-                | mode = ModeSandbox preset.id
-                , repoState = repo
-                , activeFile = preset.initialFile
-                , editorDraft = readFileText preset.initialFile repo
-                , editorDirty = False
-                , describeBuffer = Nothing
-                , selectedCommit = Nothing
-                , centerTab = TabTerminal
-                , termEntries = []
-                , termInput = ""
-                , completionHints = []
-                , ranCommands = []
-                , copiedCmd = Nothing
-                , showRosettaModal = False
-                , rebaseTodoModal = Nothing
-                , splitTui = Nothing
-                }
-            , focusElement "terminal-input"
-            )
 
 
 runCommand : String -> Model -> ( Model, Cmd Msg )
@@ -952,7 +917,7 @@ finalizeStateUpdate model actions defaultFocus =
 evaluateChapterProgress : Model -> ( Model, Cmd Msg )
 evaluateChapterProgress model =
     case model.mode of
-        ModeSandbox _ ->
+        ModeComplete ->
             ( model, Cmd.none )
 
         ModeChapter chId ->
@@ -1096,7 +1061,8 @@ stripConflictMarkers text =
                 not
                     (String.startsWith "<<<<<<< " line
                         || String.startsWith ">>>>>>> " line
-                        || line == "======="
+                        || line
+                        == "======="
                         || String.startsWith "%%%%%%% " line
                         || String.startsWith "+++++++ " line
                     )
@@ -1111,7 +1077,7 @@ stripConflictMarkers text =
 view : Model -> Html Msg
 view model =
     let
-        ( activeChapter, activeSandbox, statusRight ) =
+        ( activeChapter, isComplete, statusRight ) =
             case model.mode of
                 ModeChapter id ->
                     let
@@ -1123,17 +1089,10 @@ view model =
                                 |> Maybe.map (\c -> "Chapter " ++ pad2 c.number ++ " / " ++ String.fromInt (List.length Catalog.allChapters))
                                 |> Maybe.withDefault ""
                     in
-                    ( ch, Nothing, lbl )
+                    ( ch, False, lbl )
 
-                ModeSandbox id ->
-                    let
-                        sb =
-                            List.filter (\p -> p.id == id) Catalog.sandboxPresets |> List.head
-
-                        lbl =
-                            sb |> Maybe.map (\p -> "Sandbox · " ++ p.modeLabel) |> Maybe.withDefault "Sandbox"
-                    in
-                    ( Nothing, sb, lbl )
+                ModeComplete ->
+                    ( Nothing, True, "Complete · " ++ String.fromInt (List.length Catalog.allChapters) ++ " / " ++ String.fromInt (List.length Catalog.allChapters) )
     in
     div [ Attr.class "page-shell" ]
         [ div [ Attr.class "layout" ]
@@ -1150,11 +1109,10 @@ view model =
                 , completionHints = model.completionHints
                 , splitTui = model.splitTui
                 , statusRight = statusRight
-                , isSandbox = activeSandbox /= Nothing
                 }
             , Timeline.viewTimelineColumn
                 { activeChapter = activeChapter
-                , activeSandbox = activeSandbox
+                , isComplete = isComplete
                 , repoState = model.repoState
                 , completedSteps = model.completedSteps
                 , completedChapters = model.completedChapters

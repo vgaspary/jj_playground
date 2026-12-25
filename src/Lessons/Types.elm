@@ -2,7 +2,6 @@ module Lessons.Types exposing
     ( Act(..)
     , Chapter
     , RosettaEntry
-    , SandboxPreset
     , StepContext
     , StoryStep
     , actDescription
@@ -84,16 +83,6 @@ type alias Chapter =
     , setup : () -> RepoState
     , steps : List StoryStep
     , recapNote : String
-    }
-
-
-type alias SandboxPreset =
-    { id : String
-    , title : String
-    , modeLabel : String
-    , description : String
-    , initialFile : String
-    , setup : () -> RepoState
     }
 
 

@@ -33,7 +33,7 @@ type alias DescribeBuffer =
 
 type ViewMode
     = ModeChapter String
-    | ModeSandbox String
+    | ModeComplete
 
 
 type alias TermEntry =
@@ -74,8 +74,6 @@ type Msg
     | JumpToChapter String
     | RewindChapter
     | AdvanceToNextChapter
-    | OpenSandbox String
-    | ExitSandbox
     | ToggleTheme
     | ToggleRosettaModal
     | CloseModals

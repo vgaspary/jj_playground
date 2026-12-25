@@ -1,18 +1,18 @@
 module View.Timeline exposing (viewTimelineColumn)
 
 import Engine.Shell exposing (RepoState)
-import Html exposing (Html, button, code, div, h1, main_, p, span, text)
+import Html exposing (Html, a, button, code, div, h1, main_, p, span, text)
 import Html.Attributes as Attr
 import Html.Events as Evt
 import Lessons.Catalog as Catalog
-import Lessons.Types exposing (Chapter, SandboxPreset, actLabel)
+import Lessons.Types exposing (Chapter, actLabel)
 import Set exposing (Set)
 import View.Types exposing (Msg(..), Theme(..))
 
 
 viewTimelineColumn :
     { activeChapter : Maybe Chapter
-    , activeSandbox : Maybe SandboxPreset
+    , isComplete : Bool
     , repoState : RepoState
     , completedSteps : Set String
     , completedChapters : Set String
@@ -35,21 +35,19 @@ viewTimelineColumn cfg =
             [ span [ Attr.class "ck-brand" ] [ text "jj playground" ]
             , div [ Attr.class "ck-util-links" ]
                 [ button [ Attr.class "ck-util-btn", Evt.onClick ToggleRosettaModal ] [ text "[git→jj]" ]
-                , button [ Attr.class "ck-util-btn", Evt.onClick (OpenSandbox "sandbox-jj-stack") ] [ text "[sandbox]" ]
                 , button [ Attr.class "ck-util-btn ck-theme-btn", Evt.onClick ToggleTheme ] [ text themeBtnLabel ]
                 ]
             ]
-        , case cfg.activeSandbox of
-            Just preset ->
-                viewSandboxTimeline preset
+        , if cfg.isComplete then
+            viewCourseComplete cfg
 
-            Nothing ->
-                case cfg.activeChapter of
-                    Just activeCh ->
-                        viewStoryTimeline cfg activeCh
+          else
+            case cfg.activeChapter of
+                Just activeCh ->
+                    viewStoryTimeline cfg activeCh
 
-                    Nothing ->
-                        text ""
+                Nothing ->
+                    text ""
         ]
 
 
@@ -142,8 +140,8 @@ viewStoryTimeline cfg ch =
                                         [ text ("continue to chapter " ++ pad2 next.number ++ ": " ++ next.title ++ " →") ]
 
                                 Nothing ->
-                                    button [ Attr.class "ck-next-btn", Evt.onClick (OpenSandbox "sandbox-jj-stack") ]
-                                        [ text "open free-play sandbox →" ]
+                                    button [ Attr.class "ck-next-btn", Evt.onClick AdvanceToNextChapter ]
+                                        [ text "finish & install jj →" ]
                     in
                     div [ Attr.class "ck-done-box", Attr.id ("chapter-done-" ++ ch.id) ]
                         [ div [ Attr.class "ck-done-kicker" ] [ text "✓ chapter complete" ]
@@ -158,8 +156,8 @@ viewStoryTimeline cfg ch =
                         [ text ("next: " ++ pad2 next.number ++ " " ++ next.title ++ " →") ]
 
                 Nothing ->
-                    button [ Attr.class "ck-bar-next", Evt.onClick (OpenSandbox "sandbox-jj-stack") ]
-                        [ text "sandbox →" ]
+                    button [ Attr.class "ck-bar-next", Evt.onClick AdvanceToNextChapter ]
+                        [ text "finish →" ]
 
         renderSeg segCh =
             let
@@ -187,44 +185,6 @@ viewStoryTimeline cfg ch =
                 , Evt.onClick (JumpToChapter segCh.id)
                 ]
                 []
-
-        renderIndexRow rowCh =
-            let
-                isCur =
-                    rowCh.id == ch.id
-
-                isDone =
-                    Set.member rowCh.id cfg.completedChapters
-
-                marker =
-                    if isDone then
-                        span [ Attr.class "ck-idx-box is-done" ] [ text "[x]" ]
-
-                    else if isCur then
-                        span [ Attr.class "ck-idx-box is-cur" ] [ text "[>]" ]
-
-                    else
-                        span [ Attr.class "ck-idx-box" ] [ text "[ ]" ]
-            in
-            button
-                [ Attr.class
-                    ("ck-index-row"
-                        ++ (if isCur then
-                                " is-cur"
-
-                            else if isDone then
-                                " is-done"
-
-                            else
-                                ""
-                           )
-                    )
-                , Evt.onClick (JumpToChapter rowCh.id)
-                ]
-                [ marker
-                , span [ Attr.class "ck-idx-num" ] [ text (pad2 rowCh.number) ]
-                , span [ Attr.class "ck-idx-title" ] [ text rowCh.title ]
-                ]
     in
     div [ Attr.class "ck", Attr.id ("chapter-" ++ ch.id) ]
         [ div [ Attr.class "ck-kicker-row" ]
@@ -283,60 +243,122 @@ viewStoryTimeline cfg ch =
             [ span [ Attr.class "ck-aside-tag" ] [ text "git aside: " ]
             , text ch.gitAside
             ]
-        , div [ Attr.class "ck-index" ]
-            [ div [ Attr.class "ck-index-head" ] [ text "── chapters ──" ]
-            , div [ Attr.class "ck-index-list" ] (List.map renderIndexRow Catalog.allChapters)
-            ]
+        , viewChapterIndex (Just ch.id) cfg.completedChapters
         ]
 
 
-viewSandboxTimeline : SandboxPreset -> Html Msg
-viewSandboxTimeline preset =
+viewCourseComplete :
+    { a
+        | completedChapters : Set String
+        , copiedCmd : Maybe String
+    }
+    -> Html Msg
+viewCourseComplete cfg =
+    let
+        total =
+            List.length Catalog.allChapters
+
+        renderInstallCmd cmd =
+            let
+                isCopied =
+                    cfg.copiedCmd == Just cmd
+            in
+            div [ Attr.class "ck-install-row" ]
+                [ code []
+                    [ span [ Attr.class "ck-cmd-sigil" ] [ text "$ " ]
+                    , text cmd
+                    ]
+                , button
+                    [ Attr.class ("ck-act-btn" ++ (if isCopied then " is-copied" else ""))
+                    , Evt.onClick (CopyCommand cmd)
+                    ]
+                    [ text (if isCopied then "[copied]" else "[copy]") ]
+                ]
+    in
     div [ Attr.class "ck" ]
         [ div [ Attr.class "ck-kicker-row" ]
-            [ span [ Attr.class "ck-kicker" ] [ text ("sandbox · " ++ preset.modeLabel) ]
-            , button [ Attr.class "ck-util-btn ck-back-btn", Evt.onClick ExitSandbox ] [ text "← back to chapters" ]
+            [ span [ Attr.class "ck-kicker" ]
+                [ text (String.fromInt total ++ " / " ++ String.fromInt total ++ " · complete") ]
+            , button [ Attr.class "ck-util-btn ck-back-btn", Evt.onClick RewindChapter ] [ text "[restart]" ]
             ]
-        , h1 [ Attr.class "ck-title" ] [ text preset.title ]
-        , p [ Attr.class "ck-story" ] [ text preset.description ]
+        , h1 [ Attr.class "ck-title" ] [ text "You're ready for real jj." ]
+        , p [ Attr.class "ck-story" ]
+            [ text "Thanks for playing through all 12 chapters. Try running jj git init --colocate inside any real Git repo — your teammates won't even notice, and rm -rf .jj is always a clean exit." ]
         , div [ Attr.class "ck-active-box" ]
-            [ div [ Attr.class "ck-active-title" ] [ text "> Quick commands" ]
-            , div [ Attr.class "ck-quick-list" ]
-                (List.map
-                    (\c ->
-                        button [ Attr.class "ck-quick-btn", Evt.onClick (RunCommand c) ]
-                            [ span [ Attr.class "ck-cmd-sigil" ] [ text "$ " ], text c ]
-                    )
-                    (if preset.modeLabel == "git" then
-                        [ "git status", "git log --oneline --all", "git reflog" ]
+            [ div [ Attr.class "ck-active-title" ]
+                [ span [ Attr.class "ck-prompt-arrow" ] [ text "> " ]
+                , text "Install Jujutsu (jj)"
+                ]
+            , div [ Attr.class "ck-install-list" ]
+                [ renderInstallCmd "brew install jj"
+                , renderInstallCmd "cargo install --locked jj-cli"
+                , renderInstallCmd "pacman -S jujutsu"
+                ]
+            , div [ Attr.class "ck-ext-links" ]
+                [ a
+                    [ Attr.class "ck-ext-link"
+                    , Attr.href "https://github.com/jj-vcs/jj"
+                    , Attr.target "_blank"
+                    , Attr.rel "noopener noreferrer"
+                    ]
+                    [ text "[github.com/jj-vcs/jj ↗]" ]
+                , a
+                    [ Attr.class "ck-ext-link"
+                    , Attr.href "https://jj-vcs.github.io/jj/latest/install-and-setup/"
+                    , Attr.target "_blank"
+                    , Attr.rel "noopener noreferrer"
+                    ]
+                    [ text "[install & docs ↗]" ]
+                ]
+            ]
+        , viewChapterIndex Nothing cfg.completedChapters
+        ]
 
-                     else
-                        [ "jj st", "jj log", "jj log -r 'mutable()'", "jj op log", "jj undo" ]
+
+viewChapterIndex : Maybe String -> Set String -> Html Msg
+viewChapterIndex activeId completedChapters =
+    let
+        renderIndexRow rowCh =
+            let
+                isCur =
+                    activeId == Just rowCh.id
+
+                isDone =
+                    Set.member rowCh.id completedChapters
+
+                marker =
+                    if isDone then
+                        span [ Attr.class "ck-idx-box is-done" ] [ text "[x]" ]
+
+                    else if isCur then
+                        span [ Attr.class "ck-idx-box is-cur" ] [ text "[>]" ]
+
+                    else
+                        span [ Attr.class "ck-idx-box" ] [ text "[ ]" ]
+            in
+            button
+                [ Attr.class
+                    ("ck-index-row"
+                        ++ (if isCur then
+                                " is-cur"
+
+                            else if isDone then
+                                " is-done"
+
+                            else
+                                ""
+                           )
                     )
-                )
-            ]
-        , div [ Attr.class "ck-index" ]
-            [ div [ Attr.class "ck-index-head" ] [ text "── presets ──" ]
-            , div [ Attr.class "ck-index-list" ]
-                (List.map
-                    (\p ->
-                        let
-                            isCur =
-                                p.id == preset.id
-                        in
-                        button
-                            [ Attr.class ("ck-index-row" ++ (if isCur then " is-cur" else ""))
-                            , Evt.onClick (OpenSandbox p.id)
-                            ]
-                            [ span [ Attr.class ("ck-idx-box" ++ (if isCur then " is-cur" else "")) ]
-                                [ text (if isCur then "[>]" else "[ ]") ]
-                            , span [ Attr.class "ck-idx-num" ] [ text p.modeLabel ]
-                            , span [ Attr.class "ck-idx-title" ] [ text p.title ]
-                            ]
-                    )
-                    Catalog.sandboxPresets
-                )
-            ]
+                , Evt.onClick (JumpToChapter rowCh.id)
+                ]
+                [ marker
+                , span [ Attr.class "ck-idx-num" ] [ text (pad2 rowCh.number) ]
+                , span [ Attr.class "ck-idx-title" ] [ text rowCh.title ]
+                ]
+    in
+    div [ Attr.class "ck-index" ]
+        [ div [ Attr.class "ck-index-head" ] [ text "── chapters ──" ]
+        , div [ Attr.class "ck-index-list" ] (List.map renderIndexRow Catalog.allChapters)
         ]
 
 

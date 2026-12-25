@@ -51,7 +51,6 @@ viewVsCodeWindow :
     , completionHints : List String
     , splitTui : Maybe SplitTuiState
     , statusRight : String
-    , isSandbox : Bool
     }
     -> Html Msg
 viewVsCodeWindow cfg =
@@ -128,11 +127,6 @@ viewVsCodeWindow cfg =
     Html.section [ Attr.class "vscode-float", Attr.attribute "aria-label" "VS Code workbench" ]
         [ header [ Attr.class "vsc-titlebar" ]
             [ span [ Attr.class "vsc-title-text" ] [ text "snake — Visual Studio Code" ]
-            , if cfg.isSandbox then
-                button [ Attr.class "vsc-title-action", Evt.onClick ExitSandbox ] [ text "← chapters" ]
-
-              else
-                text ""
             ]
         , div [ Attr.class "vsc-body" ]
             [ Html.aside [ Attr.class "vsc-sidebar" ]

@@ -1172,27 +1172,50 @@ html, body {
 .ck-idx-box.is-cur { color: var(--desk-accent); }
 .ck-idx-num { color: var(--desk-dim); font-size: 13.5px; }
 
-.ck-quick-list {
+.ck-install-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
   margin-top: 8px;
 }
 
-.ck-quick-btn {
-  background: none;
-  border: 1px solid var(--desk-rail);
-  color: var(--desk-ink);
-  font: inherit;
-  font-size: 14.5px;
-  padding: 6px 12px;
-  text-align: left;
-  cursor: pointer;
+.ck-install-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--desk-rail);
+  font-size: 15px;
 }
 
-.ck-quick-btn:hover {
-  border-color: var(--desk-accent);
+.ck-install-row:last-child {
+  border-bottom: none;
+}
+
+.ck-install-row code {
+  color: var(--desk-ink);
+  font-weight: 600;
+}
+
+.ck-ext-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--desk-rail);
+  font-size: 14px;
+}
+
+.ck-ext-link {
   color: var(--desk-accent);
+  text-decoration: none;
+}
+
+.ck-ext-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
 /* ==========================================================================

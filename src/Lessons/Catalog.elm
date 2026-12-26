@@ -273,11 +273,8 @@ ch01ColocateStart =
                     case ctx.repo of
                         InColocated col ->
                             col.jj
-                                |> Maybe.map
-                                    (\jj ->
-                                        Dict.values jj.commits
-                                            |> List.any (\c -> not c.immutable && c.description /= "" && not (Jj.isCommitEmpty c jj))
-                                    )
+                                |> Maybe.andThen Jj.workingCopyCommit
+                                |> Maybe.map (\wc -> wc.description /= "")
                                 |> Maybe.withDefault False
 
                         _ ->
@@ -375,7 +372,8 @@ ch02Interruption =
                             Dict.values jj.commits
                                 |> List.any
                                     (\c ->
-                                        c.description /= ""
+                                        c.description
+                                            /= ""
                                             && not (String.startsWith "WIP:" c.description)
                                             && not c.immutable
                                             && (case Dict.get "src/config.rs" c.files of

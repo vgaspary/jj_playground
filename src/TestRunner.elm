@@ -10,8 +10,9 @@ import Engine.Types exposing (AnsiColor(..), DescribeMode(..), FileState(..), Re
 import Json.Encode as Encode
 import Lessons.Catalog as Catalog
 import Lessons.ToyRepo as Toy
-import Lessons.Types exposing (Chapter, StepContext)
+import Lessons.Types exposing (Chapter, StepContext, advanceCompletedSteps)
 import Platform
+import Set
 
 
 port reportResults : Encode.Value -> Cmd msg
@@ -90,6 +91,7 @@ allTests =
         ++ jjUnitTests
         ++ overnightFeatureTests
         ++ colocatedUnitTests
+        ++ sequentialProgressTests
         ++ List.concatMap verifyChapterPlaythrough Catalog.allChapters
 
 
@@ -1103,6 +1105,36 @@ colocatedUnitTests =
 -- ============================================================================
 
 
+sequentialProgressTests : List TestResult
+sequentialProgressTests =
+    let
+        ch2Test =
+            case Catalog.chapterById "the-interruption" of
+                Nothing ->
+                    assert "Progress: Ch2 loaded" False "Chapter 'the-interruption' not found"
+
+                Just ch2 ->
+                    let
+                        initRepo =
+                            ch2.setup ()
+
+                        ( afterLog, _ ) =
+                            Shell.executeLine "jj log" initRepo
+
+                        ctx : StepContext
+                        ctx =
+                            { repo = afterLog, ranCommands = [ "jj log" ] }
+
+                        nextCompleted =
+                            advanceCompletedSteps ch2.steps ctx Set.empty
+                    in
+                    assert "Progress: running jj log at Ch2 start does not complete later steps"
+                        (Set.isEmpty nextCompleted)
+                        ("Unexpectedly completed: " ++ String.join ", " (Set.toList nextCompleted))
+    in
+    [ ch2Test ]
+
+
 verifyChapterPlaythrough : Chapter -> List TestResult
 verifyChapterPlaythrough ch =
     let
@@ -1121,40 +1153,57 @@ verifyChapterPlaythrough ch =
                 [] ->
                     False
 
-        stepOneByOne steps ( curRepo, ran, failures ) =
+        stepOneByOne steps acc =
             case steps of
                 [] ->
-                    ( curRepo, ran, failures )
+                    acc
 
                 s :: rest ->
                     let
                         cmd =
-                            s.exampleCmd curRepo
+                            s.exampleCmd acc.curRepo
 
                         ( nextRepo, res ) =
-                            Shell.executeLine cmd curRepo
+                            Shell.executeLine cmd acc.curRepo
 
                         nextRan =
-                            cmd :: ran
+                            cmd :: acc.ran
 
                         ctx : StepContext
                         ctx =
                             { repo = nextRepo, ranCommands = nextRan }
 
+                        nextCompleted =
+                            advanceCompletedSteps ch.steps ctx acc.completed
+
                         nextFailures =
                             if res.isError then
-                                (s.id ++ ": command errored -> " ++ cmd) :: failures
+                                (s.id ++ ": command errored -> " ++ cmd) :: acc.failures
 
-                            else if not (s.check ctx) then
-                                (s.id ++ ": check failed after -> " ++ cmd) :: failures
+                            else if not (Set.member s.id nextCompleted) then
+                                (s.id ++ ": check failed after -> " ++ cmd) :: acc.failures
+
+                            else if Set.size nextCompleted /= Set.size acc.completed + 1 then
+                                (s.id ++ ": expected exactly 1 step completed, got " ++ String.fromInt (Set.size nextCompleted - Set.size acc.completed)) :: acc.failures
 
                             else
-                                failures
+                                acc.failures
                     in
-                    stepOneByOne rest ( nextRepo, nextRan, nextFailures )
+                    stepOneByOne rest
+                        { curRepo = nextRepo
+                        , ran = nextRan
+                        , completed = nextCompleted
+                        , failures = nextFailures
+                        }
 
-        ( _, _, failedSteps ) =
-            stepOneByOne ch.steps ( initRepo, [], [] )
+        failedSteps =
+            (stepOneByOne ch.steps
+                { curRepo = initRepo
+                , ran = []
+                , completed = Set.empty
+                , failures = []
+                }
+            ).failures
 
         label =
             "Chapter " ++ String.fromInt ch.number ++ " (" ++ ch.title ++ ")"

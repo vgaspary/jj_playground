@@ -14,7 +14,7 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Lessons.Catalog as Catalog
 import Lessons.ToyRepo as Toy
-import Lessons.Types exposing (Act(..), Chapter, StepContext)
+import Lessons.Types exposing (Act(..), Chapter, StepContext, advanceCompletedSteps)
 import Set exposing (Set)
 import View.Inspector as Inspector
 import View.Layout as Layout
@@ -939,18 +939,9 @@ evaluateChapterProgress model =
                                 |> List.head
                                 |> Maybe.map .id
 
-                        -- Check newly satisfied steps (preserve already completed steps so timeline stays stable!)
+                        -- Only check the current (first uncompleted) step; never skip ahead.
                         nextCompletedSteps =
-                            List.foldl
-                                (\step acc ->
-                                    if Set.member step.id acc || step.check ctx then
-                                        Set.insert step.id acc
-
-                                    else
-                                        acc
-                                )
-                                model.completedSteps
-                                ch.steps
+                            advanceCompletedSteps ch.steps ctx model.completedSteps
 
                         nextActive =
                             ch.steps

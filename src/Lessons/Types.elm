@@ -6,10 +6,12 @@ module Lessons.Types exposing
     , StoryStep
     , actDescription
     , actLabel
+    , advanceCompletedSteps
     , allActs
     )
 
 import Engine.Shell exposing (RepoState)
+import Set exposing (Set)
 
 
 type Act
@@ -92,3 +94,17 @@ type alias RosettaEntry =
     , jjCmd : String
     , note : String
     }
+
+
+advanceCompletedSteps : List StoryStep -> StepContext -> Set String -> Set String
+advanceCompletedSteps steps ctx completed =
+    case List.filter (\s -> not (Set.member s.id completed)) steps of
+        currentStep :: _ ->
+            if currentStep.check ctx then
+                Set.insert currentStep.id completed
+
+            else
+                completed
+
+        [] ->
+            completed

@@ -771,31 +771,32 @@ viewInlineTerminal cfg =
                         (Decode.field "shiftKey" Decode.bool)
             in
             div [ Attr.class "vsc-term-canvas mono", Attr.id "terminal-output", Evt.onClick FocusTerminal ]
-                (List.map (viewTermEntry cfg.repoState) cfg.termEntries
-                    ++ (if List.isEmpty cfg.completionHints then
-                            []
-
-                        else
-                            [ div [ Attr.class "t-completions" ]
-                                (List.map (\h -> span [] [ text h ]) cfg.completionHints)
-                            ]
-                       )
-                    ++ [ div [ Attr.class "t-live-row" ]
-                            [ span [ Attr.class "t-prompt" ] promptHtml
-                            , input
-                                [ Attr.id "terminal-input"
-                                , Attr.class "t-live-input mono"
-                                , Attr.type_ "text"
-                                , Attr.value cfg.termInput
-                                , Attr.autocomplete False
-                                , Attr.spellcheck False
-                                , Evt.onInput TerminalInputChanged
-                                , Evt.preventDefaultOn "keydown" keyDecoder
-                                ]
+                [ div []
+                    (List.map (viewTermEntry cfg.repoState) cfg.termEntries
+                        ++ (if List.isEmpty cfg.completionHints then
                                 []
-                            ]
-                       ]
-                )
+
+                            else
+                                [ div [ Attr.class "t-completions" ]
+                                    (List.map (\h -> span [] [ text h ]) cfg.completionHints)
+                                ]
+                           )
+                    )
+                , div [ Attr.class "t-live-row" ]
+                    [ span [ Attr.class "t-prompt" ] promptHtml
+                    , input
+                        [ Attr.id "terminal-input"
+                        , Attr.class "t-live-input mono"
+                        , Attr.type_ "text"
+                        , Attr.value cfg.termInput
+                        , Attr.autocomplete False
+                        , Attr.spellcheck False
+                        , Evt.onInput TerminalInputChanged
+                        , Evt.preventDefaultOn "keydown" keyDecoder
+                        ]
+                        []
+                    ]
+                ]
 
 
 viewSplitTui : RepoState -> SplitTuiState -> Html Msg

@@ -154,53 +154,93 @@ descendantsOf start repo =
 topoSortNewestFirst : JjRepo -> List JjCommit
 topoSortNewestFirst repo =
     let
-        depthMemo =
-            computeDepths repo
-    in
-    Dict.values repo.commits
-        |> List.sortBy
-            (\c ->
-                ( -(Dict.get c.changeId depthMemo |> Maybe.withDefault 0)
-                , -c.timestamp
-                )
+        uniqueInRepoParents c =
+            c.parents
+                |> List.filter (\p -> Dict.member p repo.commits)
+                |> List.foldl
+                    (\p ( seen, acc ) ->
+                        if Set.member p seen then
+                            ( seen, acc )
+
+                        else
+                            ( Set.insert p seen, p :: acc )
+                    )
+                    ( Set.empty, [] )
+                |> Tuple.second
+                |> List.reverse
+
+        headPriority c =
+            ( if c.changeId == repo.workingCopyId then
+                0
+
+              else
+                1
+            , -c.timestamp
+            , c.changeId
             )
 
+        childCountDict =
+            Dict.values repo.commits
+                |> List.foldl
+                    (\c acc ->
+                        uniqueInRepoParents c
+                            |> List.foldl
+                                (\p d -> Dict.update p (\mv -> Just (Maybe.withDefault 0 mv + 1)) d)
+                                acc
+                    )
+                    Dict.empty
 
-computeDepths : JjRepo -> Dict String Int
-computeDepths repo =
-    let
-        getDepth cid visited memo =
-            case Dict.get cid memo of
-                Just d ->
-                    ( d, memo )
+        initialHeads =
+            Dict.values repo.commits
+                |> List.filter (\c -> (Dict.get c.changeId childCountDict |> Maybe.withDefault 0) == 0)
+                |> List.sortBy headPriority
+                |> List.map .changeId
 
-                Nothing ->
+        dfs stack counts visited acc =
+            case stack of
+                [] ->
+                    ( visited, List.reverse acc )
+
+                cid :: rest ->
                     if Set.member cid visited then
-                        ( 0, memo )
+                        dfs rest counts visited acc
 
                     else
-                        let
-                            parents =
-                                Dict.get cid repo.commits
-                                    |> Maybe.map .parents
-                                    |> Maybe.withDefault []
+                        case Dict.get cid repo.commits of
+                            Nothing ->
+                                dfs rest counts visited acc
 
-                            ( maxP, memo1 ) =
-                                List.foldl
-                                    (\p ( best, m ) ->
-                                        let
-                                            ( pd, m2 ) =
-                                                getDepth p (Set.insert cid visited) m
-                                        in
-                                        ( max best (pd + 1), m2 )
-                                    )
-                                    ( 0, memo )
-                                    parents
-                        in
-                        ( maxP, Dict.insert cid maxP memo1 )
+                            Just commit ->
+                                let
+                                    ( nextCounts, readyRev ) =
+                                        uniqueInRepoParents commit
+                                            |> List.foldl
+                                                (\p ( cDict, ready ) ->
+                                                    let
+                                                        remaining =
+                                                            (Dict.get p cDict |> Maybe.withDefault 1) - 1
+                                                    in
+                                                    ( Dict.insert p remaining cDict
+                                                    , if remaining == 0 then
+                                                        p :: ready
+
+                                                      else
+                                                        ready
+                                                    )
+                                                )
+                                                ( counts, [] )
+                                in
+                                dfs (List.reverse readyRev ++ rest) nextCounts (Set.insert cid visited) (commit :: acc)
+
+        ( visitedIds, ordered ) =
+            dfs initialHeads childCountDict Set.empty []
+
+        unvisited =
+            Dict.values repo.commits
+                |> List.filter (\c -> not (Set.member c.changeId visitedIds))
+                |> List.sortBy headPriority
     in
-    Dict.keys repo.commits
-        |> List.foldl (\cid m -> Tuple.second (getDepth cid Set.empty m)) Dict.empty
+    ordered ++ unvisited
 
 
 {-| Merge all parents' file trees (for single-parent commits just returns parent's tree;
@@ -821,7 +861,7 @@ cmdHelp =
         , plain "  jj duplicate [rev]                Duplicate a commit with a fresh Change ID"
         , plain "  jj squash [--into <rev>]          Move changes from @ into parent or target"
         , plain "  jj split [-r rev] [files] [-m m]  Split commit (:builtin TUI or file args)"
-        , plain "  jj rebase -s|-r|-b X -d Y         Rebase subtree (-s), single (-r), or branch (-b)"
+        , plain "  jj rebase -s|-r|-b X -o|-d Y      Rebase subtree (-s), single (-r), or branch (-b)"
         , plain "  jj absorb                         Route each changed file in @ to its owner"
         , plain "  jj abandon [revset]               Remove commit(s) and reparent children"
         , plain "  jj op log [-n N] / jj undo        Inspect operation history or undo last op"
@@ -2697,16 +2737,16 @@ cmdRebase : List String -> JjRepo -> ( JjRepo, CommandResult )
 cmdRebase args repo =
     let
         maybeSrc =
-            findFlagValue "-s" args |> Maybe.map (\s -> ( "s", s ))
+            findFirstFlagValue [ "-s", "--source" ] args |> Maybe.map (\s -> ( "s", s ))
 
         maybeRev =
-            findFlagValue "-r" args |> Maybe.map (\s -> ( "r", s ))
+            findFirstFlagValue [ "-r", "--revisions" ] args |> Maybe.map (\s -> ( "r", s ))
 
         maybeBranch =
-            findFlagValue "-b" args |> Maybe.map (\s -> ( "b", s ))
+            findFirstFlagValue [ "-b", "--branch" ] args |> Maybe.map (\s -> ( "b", s ))
 
         maybeDst =
-            findFlagValue "-d" args
+            findFirstFlagValue [ "-o", "--onto", "-d", "--destination" ] args
 
         modePair =
             case ( maybeRev, maybeSrc, maybeBranch ) of
@@ -2724,7 +2764,7 @@ cmdRebase args repo =
     in
     case maybeDst of
         Nothing ->
-            ( repo, errorLines "Please supply a destination with -d <rev> (e.g. 'jj rebase -s @ -d main')." )
+            ( repo, errorLines "Please supply a destination with -o or -d <rev> (e.g. 'jj rebase -s @ -o main')." )
 
         Just dstExpr ->
             case ( resolveOne (Tuple.second modePair) repo, resolveOne dstExpr repo ) of
@@ -2852,8 +2892,17 @@ rebaseSingleCommit srcCommit dstId repo =
                                 ( chNewCid, _ ) =
                                     nextCommitId (chId ++ ":stitch") repo
 
+                                newChFiles =
+                                    Merge.mergeFileTrees
+                                        { base = srcCommit.files
+                                        , left = oldParentTree
+                                        , right = ch.files
+                                        , leftLabel = "old parent"
+                                        , rightLabel = String.left 4 chId
+                                        }
+
                                 updatedCh =
-                                    { ch | parents = newParents, commitId = chNewCid }
+                                    { ch | parents = newParents, files = newChFiles, commitId = chNewCid }
                             in
                             Dict.insert chId updatedCh accCommits
 
@@ -2884,7 +2933,6 @@ rebaseSingleCommit srcCommit dstId repo =
 
         r2 =
             { r1 | commits = Dict.insert srcCommit.changeId updatedSrc reparented }
-                |> recordOp ("rebase -r " ++ String.left 4 srcCommit.changeId ++ " onto " ++ String.left 4 dstId)
 
         -- Also rebase stitched old children onto src's old parent tree
         ( r3, _ ) =
@@ -2901,6 +2949,9 @@ rebaseSingleCommit srcCommit dstId repo =
                 ( r2, 0 )
                 oldChildren
 
+        r4 =
+            recordOp ("rebase -r " ++ String.left 4 srcCommit.changeId ++ " onto " ++ String.left 4 dstId) r3
+
         stitchNote =
             if List.isEmpty oldChildren then
                 []
@@ -2908,9 +2959,9 @@ rebaseSingleCommit srcCommit dstId repo =
             else
                 [ [ ansi Cyan ("Rebased " ++ String.fromInt (List.length oldChildren) ++ " child commit(s) onto old parent.") ] ]
         prefixes =
-            shortestPrefixes r3
+            shortestPrefixes r4
     in
-    ( r3
+    ( r4
     , resultWithLines
         ([ [ ansi Green "Rebased 1 commit (" ]
             ++ formatChangeId prefixes srcCommit.changeId
@@ -3573,6 +3624,21 @@ cmdGit args repo =
 
 
 -- HELPERS
+
+
+findFirstFlagValue : List String -> List String -> Maybe String
+findFirstFlagValue flags args =
+    case flags of
+        [] ->
+            Nothing
+
+        f :: rest ->
+            case findFlagValue f args of
+                Just val ->
+                    Just val
+
+                Nothing ->
+                    findFirstFlagValue rest args
 
 
 findFlagValue : String -> List String -> Maybe String

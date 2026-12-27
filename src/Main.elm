@@ -14,7 +14,7 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Lessons.Catalog as Catalog
 import Lessons.ToyRepo as Toy
-import Lessons.Types exposing (Act(..), Chapter, StepContext, advanceCompletedSteps)
+import Lessons.Types exposing (Act(..), Chapter, StepContext, StoryStep, advanceCompletedSteps)
 import Set exposing (Set)
 import View.Inspector as Inspector
 import View.Layout as Layout
@@ -195,7 +195,7 @@ update msg model =
 
         TerminalKeyDown keyCode ctrl _ ->
             if ctrl && keyCode == 76 then
-                ( { model | termEntries = [], completionHints = [] }, Cmd.none )
+                ( { model | termEntries = [], completionHints = [] }, focusElement "terminal-input" )
 
             else if ctrl && keyCode == 67 then
                 let
@@ -943,11 +943,13 @@ evaluateChapterProgress model =
                         nextCompletedSteps =
                             advanceCompletedSteps ch.steps ctx model.completedSteps
 
-                        nextActive =
+                        nextActiveStep =
                             ch.steps
                                 |> List.filter (\s -> not (Set.member s.id nextCompletedSteps))
                                 |> List.head
-                                |> Maybe.map .id
+
+                        nextActive =
+                            nextActiveStep |> Maybe.map .id
 
                         allDone =
                             nextActive == Nothing && not (List.isEmpty ch.steps)
@@ -977,13 +979,49 @@ evaluateChapterProgress model =
 
                             else
                                 Cmd.none
+
+                        nextFocusFile =
+                            if nextActive /= prevActive && model.describeBuffer == Nothing && model.splitTui == Nothing then
+                                nextActiveStep
+                                    |> Maybe.andThen (\s -> stepTargetFile s model.repoState)
+
+                            else
+                                Nothing
+
+                        mWithFile =
+                            case nextFocusFile of
+                                Just targetPath ->
+                                    { model
+                                        | activeFile = targetPath
+                                        , selectedCommit = Nothing
+                                        , editorDraft = readFileText targetPath model.repoState
+                                        , editorDirty = False
+                                    }
+
+                                Nothing ->
+                                    model
                     in
-                    ( { model
+                    ( { mWithFile
                         | completedSteps = nextCompletedSteps
                         , completedChapters = nextCompletedChapters
                       }
                     , Cmd.batch [ saveCmd, scrollCmd ]
                     )
+
+
+stepTargetFile : StoryStep -> RepoState -> Maybe String
+stepTargetFile step repo =
+    let
+        cmd =
+            String.trim (step.exampleCmd repo)
+    in
+    if String.startsWith "sed " cmd || (String.startsWith "echo " cmd && String.contains ">" cmd) then
+        Shell.currentFileNames repo
+            |> List.filter (\f -> String.contains f cmd)
+            |> List.head
+
+    else
+        Nothing
 
 
 stepHistory : Int -> Model -> ( Model, Cmd Msg )

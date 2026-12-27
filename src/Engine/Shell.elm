@@ -885,7 +885,7 @@ candidatePool state preceding =
             files ++ [ "-r", "-m" ]
 
         [ "jj", "rebase" ] ->
-            jjRefs ++ [ "-s", "-r", "-b", "-d" ]
+            jjRefs ++ [ "-s", "-r", "-b", "-o", "-d" ]
 
         _ ->
             files ++ jjRefs ++ gitRefs

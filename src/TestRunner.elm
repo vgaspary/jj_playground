@@ -92,6 +92,7 @@ allTests =
         ++ overnightFeatureTests
         ++ colocatedUnitTests
         ++ sequentialProgressTests
+        ++ rebaseAndGraphTests
         ++ List.concatMap verifyChapterPlaythrough Catalog.allChapters
 
 
@@ -1103,6 +1104,187 @@ colocatedUnitTests =
 -- ============================================================================
 -- AUTOMATED END-TO-END PLAYTHROUGH OF ALL 12 STORY CHAPTERS
 -- ============================================================================
+
+
+rebaseAndGraphTests : List TestResult
+rebaseAndGraphTests =
+    let
+        ch5Tests =
+            case Catalog.chapterById "pluck-commit" of
+                Nothing ->
+                    [ assert "Ch5 loaded" False "Chapter 'pluck-commit' not found" ]
+
+                Just ch5 ->
+                    let
+                        initRepo =
+                            ch5.setup ()
+
+                        findByDesc needle jj =
+                            Dict.values jj.commits
+                                |> List.filter (\c -> String.contains needle c.description)
+                                |> List.head
+
+                        prefixOf needle state =
+                            case state of
+                                InJj jj ->
+                                    let
+                                        prefixes =
+                                            Jj.shortestPrefixes jj
+                                    in
+                                    findByDesc needle jj
+                                        |> Maybe.map (\c -> String.left (Dict.get c.changeId prefixes |> Maybe.withDefault 1) c.changeId)
+                                        |> Maybe.withDefault ""
+
+                                _ ->
+                                    ""
+
+                        vPfx =
+                            prefixOf "format_score" initRepo
+
+                        mainPfx =
+                            prefixOf "docs: list restart key" initRepo
+
+                        ( afterOntoMain, resOntoMain ) =
+                            Shell.executeLine ("jj rebase -r " ++ vPfx ++ " -o main") initRepo
+
+                        ( _, resOntoPrefix ) =
+                            Shell.executeLine ("jj rebase -r " ++ vPfx ++ " -o " ++ mainPfx) initRepo
+
+                        okOntoMain =
+                            not resOntoMain.isError
+
+                        okOntoPrefix =
+                            not resOntoPrefix.isError
+
+                        ( okPluckClean, okCh5Order, ch5Detail ) =
+                            case afterOntoMain of
+                                InJj jj ->
+                                    let
+                                        mainId =
+                                            Dict.get "main" jj.bookmarks |> Maybe.withDefault ""
+
+                                        widenCommit =
+                                            findByDesc "Widen board" jj
+
+                                        plucked =
+                                            findByDesc "format_score" jj
+
+                                        tip =
+                                            findByDesc "exclamation" jj
+
+                                        pluckedOk =
+                                            case plucked of
+                                                Just p ->
+                                                    List.member mainId p.parents
+                                                        && (case Dict.get "src/config.rs" p.files of
+                                                                Just (Clean txt) ->
+                                                                    String.contains "width: 20" txt
+
+                                                                _ ->
+                                                                    False
+                                                           )
+                                                        && Jj.filesChangedInCommit p jj == [ "src/render.rs" ]
+
+                                                Nothing ->
+                                                    False
+
+                                        tipOk =
+                                            case ( tip, widenCommit ) of
+                                                ( Just t, Just w ) ->
+                                                    t.parents == [ w.changeId ]
+                                                        && Jj.filesChangedInCommit t jj == [ "src/main.rs" ]
+
+                                                _ ->
+                                                    False
+
+                                        order =
+                                            Jj.topoSortNewestFirst jj |> List.map .description
+
+                                        expectedOrder =
+                                            [ "Add exclamation to banner"
+                                            , "Widen board to 30"
+                                            , "Add space in format_score"
+                                            , "docs: list restart key"
+                                            , "Initial snake game"
+                                            ]
+                                    in
+                                    ( pluckedOk && tipOk
+                                    , order == expectedOrder
+                                    , "order=" ++ String.join " | " order
+                                    )
+
+                                _ ->
+                                    ( False, False, "Expected InJj" )
+                    in
+                    [ assert "Ch5: jj rebase -r ... -o main succeeds" okOntoMain "Expected -o main to work"
+                    , assert ("Ch5: jj rebase -r ... -o " ++ mainPfx ++ " succeeds") okOntoPrefix ("Expected -o " ++ mainPfx ++ " to work")
+                    , assert "Ch5: plucked commit and stitched child keep exact diffs" okPluckClean "Plucked commit or child carried wrong diff"
+                    , assert "Ch5: jj log keeps branches contiguous (DFS)" okCh5Order ch5Detail
+                    ]
+
+        ch7Test =
+            case Catalog.chapterById "first-class-conflicts" of
+                Nothing ->
+                    assert "Ch7 loaded" False "Chapter 'first-class-conflicts' not found"
+
+                Just ch7 ->
+                    let
+                        initRepo =
+                            ch7.setup ()
+
+                        feat1Pfx =
+                            case initRepo of
+                                InJj jj ->
+                                    let
+                                        prefixes =
+                                            Jj.shortestPrefixes jj
+                                    in
+                                    Dict.values jj.commits
+                                        |> List.filter (\c -> String.startsWith "feat 1:" c.description)
+                                        |> List.head
+                                        |> Maybe.map (\c -> String.left (Dict.get c.changeId prefixes |> Maybe.withDefault 1) c.changeId)
+                                        |> Maybe.withDefault ""
+
+                                _ ->
+                                    ""
+
+                        ( afterRebase, _ ) =
+                            Shell.executeLine ("jj rebase -s " ++ feat1Pfx ++ " -d main") initRepo
+
+                        ( afterNewMain, _ ) =
+                            Shell.executeLine "jj new main" afterRebase
+
+                        ( okOrder, detail ) =
+                            case afterNewMain of
+                                InJj jj ->
+                                    let
+                                        order =
+                                            Jj.topoSortNewestFirst jj
+                                                |> List.map
+                                                    (\c ->
+                                                        if c.changeId == jj.workingCopyId then
+                                                            "@"
+
+                                                        else
+                                                            c.description
+                                                    )
+
+                                        expected =
+                                            [ "@"
+                                            , "feat 2: v2 banner"
+                                            , "feat 1: set width 36"
+                                            , "main: set width 24"
+                                            , "Initial snake game"
+                                            ]
+                                    in
+                                    ( order == expected, "order=" ++ String.join " | " order )
+
+                                _ ->
+                                    ( False, "Expected InJj" )
+                    in
+                    assert "Ch7: after jj new main, jj log keeps @ and feat stack contiguous" okOrder detail
+    in
+    ch5Tests ++ [ ch7Test ]
 
 
 sequentialProgressTests : List TestResult

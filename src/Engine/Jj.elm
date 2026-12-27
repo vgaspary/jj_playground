@@ -71,6 +71,7 @@ type alias JjSnapshot =
     , workingCopyId : String
     , bookmarks : Dict String String
     , remoteBookmarks : Dict String String
+    , trackedBookmarks : Set String
     }
 
 
@@ -92,6 +93,7 @@ type alias JjRepo =
     , workingCopyId : String
     , bookmarks : Dict String String
     , remoteBookmarks : Dict String String
+    , trackedBookmarks : Set String
     , remoteUpstream : Maybe UpstreamState
     , opLog : List OpEntry -- newest first
     , undoCursor : Maybe Int
@@ -413,6 +415,7 @@ takeSnapshot repo =
     , workingCopyId = repo.workingCopyId
     , bookmarks = repo.bookmarks
     , remoteBookmarks = repo.remoteBookmarks
+    , trackedBookmarks = repo.trackedBookmarks
     }
 
 
@@ -872,7 +875,7 @@ cmdHelp =
         , plain "  jj abandon [revset]               Remove commit(s) and reparent children"
         , plain "  jj op log [-n N] / jj undo        Inspect operation history or undo last op"
         , plain "  jj op restore <op-id>             Restore repo atomically to an earlier op"
-        , plain "  jj bookmark create|set|list       Manage bookmarks (branches)"
+        , plain "  jj bookmark create|set|track    Manage and track bookmarks (branches)"
         , plain "  jj git fetch / jj git push        Sync with simulated origin remote"
         ]
 
@@ -2770,7 +2773,7 @@ cmdRebase args repo =
     in
     case maybeDst of
         Nothing ->
-            ( repo, errorLines "Please supply a destination with -o or -d <rev> (e.g. 'jj rebase -s @ -o main')." )
+            ( repo, errorLines "Please supply a destination with -o or -d <rev> (e.g. 'jj rebase -s @ -o master')." )
 
         Just dstExpr ->
             case ( resolveOne (Tuple.second modePair) repo, resolveOne dstExpr repo ) of
@@ -3584,6 +3587,7 @@ cmdOp args repo =
                                 , workingCopyId = entry.snapshot.workingCopyId
                                 , bookmarks = entry.snapshot.bookmarks
                                 , remoteBookmarks = entry.snapshot.remoteBookmarks
+                                , trackedBookmarks = entry.snapshot.trackedBookmarks
                             }
                                 |> recordOp ("restore to operation " ++ String.left 8 entry.opId)
 
@@ -3648,14 +3652,18 @@ cmdUndo repo =
                         |> Maybe.map .description
                         |> Maybe.withDefault "operation"
 
-                restored =
+                restoredBase =
                     { repo
                         | commits = entry.snapshot.commits
                         , workingCopyId = entry.snapshot.workingCopyId
                         , bookmarks = entry.snapshot.bookmarks
                         , remoteBookmarks = entry.snapshot.remoteBookmarks
-                        , undoCursor = Just targetIdx
+                        , trackedBookmarks = entry.snapshot.trackedBookmarks
                     }
+                        |> recordOp ("undo: restore to operation " ++ String.left 8 entry.opId)
+
+                restored =
+                    { restoredBase | undoCursor = Just (targetIdx + 1) }
 
                 prefixes =
                     shortestPrefixes restored
@@ -3750,15 +3758,75 @@ cmdBookmark args repo =
 
         "delete" :: name :: _ ->
             if Dict.member name repo.bookmarks then
-                ( { repo | bookmarks = Dict.remove name repo.bookmarks } |> recordOp ("delete bookmark " ++ name)
+                ( { repo
+                    | bookmarks = Dict.remove name repo.bookmarks
+                    , trackedBookmarks = Set.remove name repo.trackedBookmarks
+                  }
+                    |> recordOp ("delete bookmark " ++ name)
                 , resultWithLines [ plain ("Deleted bookmark '" ++ name ++ "'.") ]
                 )
 
             else
                 ( repo, errorLines ("Bookmark '" ++ name ++ "' not found.") )
 
+        "track" :: rest ->
+            let
+                positional =
+                    rest
+                        |> stripFlagsWithValues [ "--remote" ]
+                        |> List.filter (\a -> not (String.startsWith "--remote=" a))
+            in
+            case List.head positional of
+                Nothing ->
+                    ( repo, errorLines "usage: jj bookmark track <name>[@origin] [--remote=origin]" )
+
+                Just rawName ->
+                    let
+                        name =
+                            if String.endsWith "@origin" rawName then
+                                String.dropRight 7 rawName
+
+                            else
+                                rawName
+
+                        remoteKey =
+                            name ++ "@origin"
+
+                        hasLocal =
+                            Dict.member name repo.bookmarks
+
+                        remoteTarget =
+                            Dict.get remoteKey repo.remoteBookmarks
+                    in
+                    if not hasLocal && remoteTarget == Nothing then
+                        ( repo, errorLines ("Bookmark '" ++ name ++ "' does not exist locally or on origin.") )
+
+                    else
+                        let
+                            nextBookmarks =
+                                case ( hasLocal, remoteTarget ) of
+                                    ( False, Just cid ) ->
+                                        Dict.insert name cid repo.bookmarks
+
+                                    _ ->
+                                        repo.bookmarks
+
+                            r1 =
+                                { repo
+                                    | bookmarks = nextBookmarks
+                                    , trackedBookmarks = Set.insert name repo.trackedBookmarks
+                                }
+                                    |> recordOp ("track bookmark " ++ name)
+                        in
+                        ( r1
+                        , resultWithLines
+                            [ [ ansi Green ("Started tracking bookmark " ++ remoteKey ++ ".") ]
+                            , [ dim "Future 'jj git push' commands will push it automatically." ]
+                            ]
+                        )
+
         _ ->
-            ( repo, errorLines "usage: jj bookmark list | create <name> [-r rev] | set <name> [-r rev] | move <name> --to <rev> | delete <name>" )
+            ( repo, errorLines "usage: jj bookmark list | create <name> [-r rev] | set <name> [-r rev] | move <name> --to <rev> | track <name>[@origin] | delete <name>" )
 
 
 setBookmark : String -> String -> JjRepo -> ( JjRepo, CommandResult )
@@ -3868,6 +3936,7 @@ cmdGit args repo =
                                     { repo
                                         | bookmarks = Dict.insert bmName cid repo.bookmarks
                                         , remoteBookmarks = Dict.insert (bmName ++ "@origin") cid repo.remoteBookmarks
+                                        , trackedBookmarks = Set.insert bmName repo.trackedBookmarks
                                     }
                                         |> recordOp ("git push -c " ++ String.left 4 cid)
                             in
@@ -3886,7 +3955,10 @@ cmdGit args repo =
                         Just cid ->
                             let
                                 r1 =
-                                    { repo | remoteBookmarks = Dict.insert (bmName ++ "@origin") cid repo.remoteBookmarks }
+                                    { repo
+                                        | remoteBookmarks = Dict.insert (bmName ++ "@origin") cid repo.remoteBookmarks
+                                        , trackedBookmarks = Set.insert bmName repo.trackedBookmarks
+                                    }
                                         |> recordOp ("git push -b " ++ bmName)
                             in
                             ( r1
@@ -3903,17 +3975,93 @@ cmdGit args repo =
                             updatedRemotes =
                                 Dict.foldl (\n cid acc -> Dict.insert (n ++ "@origin") cid acc) repo.remoteBookmarks repo.bookmarks
 
+                            allTracked =
+                                Set.union repo.trackedBookmarks (Set.fromList (Dict.keys repo.bookmarks))
+
                             r1 =
-                                { repo | remoteBookmarks = updatedRemotes }
+                                { repo
+                                    | remoteBookmarks = updatedRemotes
+                                    , trackedBookmarks = allTracked
+                                }
                                     |> recordOp "git push --all"
                         in
                         ( r1, resultWithLines [ [ bold BrightGreen "Pushed all bookmarks to origin." ] ] )
 
                     else
-                        ( repo, errorLines "Specify what to push: 'jj git push -b <bookmark>' or 'jj git push -c <rev>' or 'jj git push --all'." )
+                        let
+                            wcAncestors =
+                                ancestorsOf repo.workingCopyId repo
+
+                            isBehindOrEqual name cid =
+                                case Dict.get (name ++ "@origin") repo.remoteBookmarks of
+                                    Just remoteCid ->
+                                        Set.member cid (ancestorsOf remoteCid repo)
+
+                                    Nothing ->
+                                        False
+
+                            pending =
+                                Dict.toList repo.bookmarks
+                                    |> List.filter
+                                        (\( name, cid ) ->
+                                            Set.member cid wcAncestors
+                                                && not (isBehindOrEqual name cid)
+                                        )
+
+                            isTracked name =
+                                Set.member name repo.trackedBookmarks || Dict.member (name ++ "@origin") repo.remoteBookmarks
+
+                            ( trackedPending, untrackedPending ) =
+                                List.partition (\( name, _ ) -> isTracked name) pending
+                        in
+                        if not (List.isEmpty trackedPending) then
+                            let
+                                nextRemotes =
+                                    List.foldl (\( n, cid ) acc -> Dict.insert (n ++ "@origin") cid acc) repo.remoteBookmarks trackedPending
+
+                                nextTracked =
+                                    List.foldl (\( n, _ ) acc -> Set.insert n acc) repo.trackedBookmarks trackedPending
+
+                                r1 =
+                                    { repo
+                                        | remoteBookmarks = nextRemotes
+                                        , trackedBookmarks = nextTracked
+                                    }
+                                        |> recordOp "git push"
+
+                                bmLines =
+                                    trackedPending
+                                        |> List.map (\( n, cid ) -> [ ansi Cyan ("  Add/update bookmark " ++ n ++ " -> " ++ String.left 4 cid) ])
+                            in
+                            ( r1
+                            , resultWithLines
+                                ([ [ ansi Green "Changes to push to origin:" ] ]
+                                    ++ bmLines
+                                    ++ [ [ bold BrightGreen "Done!" ] ]
+                                )
+                            )
+
+                        else if not (List.isEmpty untrackedPending) then
+                            let
+                                sample =
+                                    List.head untrackedPending |> Maybe.map Tuple.first |> Maybe.withDefault "feat"
+
+                                names =
+                                    List.map Tuple.first untrackedPending |> String.join ", "
+                            in
+                            ( repo
+                            , resultWithLines
+                                [ [ ansi Yellow ("Warning: Bookmark(s) not yet tracked on origin: " ++ names) ]
+                                , [ dim ("Hint: run 'jj bookmark track " ++ sample ++ " --remote=origin' and then 'jj git push',") ]
+                                , [ dim ("      or push and auto-track with 'jj git push -b " ++ sample ++ "'.") ]
+                                ]
+                            )
+
+                        else
+                            ( repo, resultWithLines [ [ dim "Nothing changed." ] ] )
 
         _ ->
-            ( repo, errorLines "usage: jj git fetch | jj git push -b <bookmark> | jj git push -c <rev>" )
+            ( repo, errorLines "usage: jj git fetch | jj git push [-b <bookmark> | -c <rev> | --all]" )
 
 
 

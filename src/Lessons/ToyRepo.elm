@@ -18,6 +18,7 @@ import Engine.Git as Git exposing (GitCommit, GitHead(..), GitRepo)
 import Engine.Hash as Hash
 import Engine.Jj as Jj exposing (JjCommit, JjRepo, UpstreamState)
 import Engine.Types exposing (FileState(..), FileTree)
+import Set
 
 
 cargoTomlBase : String
@@ -223,11 +224,23 @@ mkJjRepo :
     -> JjRepo
 mkJjRepo cfg =
     let
+        localBookmarks =
+            Dict.fromList cfg.bookmarks
+
+        remoteBookmarks =
+            Dict.fromList cfg.remoteBookmarks
+
+        trackedBookmarks =
+            Dict.keys localBookmarks
+                |> List.filter (\n -> Dict.member (n ++ "@origin") remoteBookmarks)
+                |> Set.fromList
+
         base =
             { commits = List.foldl (\c acc -> Dict.insert c.changeId c acc) Dict.empty cfg.commits
             , workingCopyId = cfg.workingCopyId
-            , bookmarks = Dict.fromList cfg.bookmarks
-            , remoteBookmarks = Dict.fromList cfg.remoteBookmarks
+            , bookmarks = localBookmarks
+            , remoteBookmarks = remoteBookmarks
+            , trackedBookmarks = trackedBookmarks
             , remoteUpstream = cfg.remoteUpstream
             , opLog = []
             , undoCursor = Nothing

@@ -94,6 +94,7 @@ allTests =
         ++ sequentialProgressTests
         ++ rebaseAndGraphTests
         ++ resolveAndCh7Tests
+        ++ undoAndPushTests
         ++ List.concatMap verifyChapterPlaythrough Catalog.allChapters
 
 
@@ -138,7 +139,7 @@ mergeTests =
 
         jjMarkers =
             Merge.formatConflictMarkers JjMode
-                { base = "a", left = "b", right = "c", leftLabel = "main", rightLabel = "feat" }
+                { base = "a", left = "b", right = "c", leftLabel = "master", rightLabel = "feat" }
     in
     [ assert "Merge: disjoint edits merge cleanly"
         (cleanMerged == Clean "LINE1\nline2\nline3\nline4\nLINE5")
@@ -177,7 +178,7 @@ revsetTests =
             Toy.mkJjRepo
                 { commits = [ c0, c1, c2 ]
                 , workingCopyId = c2.changeId
-                , bookmarks = [ ( "main", c0.changeId ) ]
+                , bookmarks = [ ( "master", c0.changeId ) ]
                 , remoteBookmarks = []
                 , remoteUpstream = Nothing
                 }
@@ -194,8 +195,8 @@ revsetTests =
     , assert "Revset: empty() & mutable() & ~@ returns empty non-wc"
         (Jj.evalRevset "empty() & mutable() & ~@" jj == Ok [])
         "Expected empty list"
-    , assert "Revset: main..@ returns mutable stack"
-        (Jj.evalRevset "main..@" jj == Ok [ c2.changeId, c1.changeId ])
+    , assert "Revset: master..@ returns mutable stack"
+        (Jj.evalRevset "master..@" jj == Ok [ c2.changeId, c1.changeId ])
         "Expected [c2, c1]"
     , assert "Revset: description(feature) matches c1"
         (Jj.evalRevset "description(feature)" jj == Ok [ c1.changeId ])
@@ -226,7 +227,7 @@ shellSedAndColorTests =
                 (Toy.mkJjRepo
                     { commits = [ c0, wc ]
                     , workingCopyId = wc.changeId
-                    , bookmarks = [ ( "main", c0.changeId ) ]
+                    , bookmarks = [ ( "master", c0.changeId ) ]
                     , remoteBookmarks = []
                     , remoteUpstream = Nothing
                     }
@@ -285,10 +286,10 @@ gitUnitTests =
         g0 =
             Toy.mkGitRepo
                 { commits = [ c0 ]
-                , branches = [ ( "main", c0.id ) ]
+                , branches = [ ( "master", c0.id ) ]
                 , remoteBranches = []
                 , remoteCommits = []
-                , head = Attached "main"
+                , head = Attached "master"
                 }
 
         ( s1, _ ) =
@@ -309,7 +310,7 @@ gitUnitTests =
             Shell.editFileInState "src/snake.rs" "// wip" s2
 
         sStashed =
-            runSteps [ "git stash", "git switch -c hotfix", "git switch main", "git stash pop" ] sDirty
+            runSteps [ "git stash", "git switch -c hotfix", "git switch master", "git stash pop" ] sDirty
 
         okStash =
             case sStashed of
@@ -340,7 +341,7 @@ jjUnitTests =
             Toy.mkJjRepo
                 { commits = [ c0, c1, c2 ]
                 , workingCopyId = c2.changeId
-                , bookmarks = [ ( "main", c0.changeId ) ]
+                , bookmarks = [ ( "master", c0.changeId ) ]
                 , remoteBookmarks = []
                 , remoteUpstream = Nothing
                 }
@@ -405,7 +406,7 @@ lesson2AndDescribeTests =
                 |> Maybe.withDefault (InJj (Toy.mkJjRepo { commits = [], workingCopyId = "", bookmarks = [], remoteBookmarks = [], remoteUpstream = Nothing }))
 
         ( afterNewMain, _ ) =
-            Shell.executeLine "jj new main" ch2Init
+            Shell.executeLine "jj new master" ch2Init
 
         ( _, logRes ) =
             Shell.executeLine "jj log" afterNewMain
@@ -424,7 +425,7 @@ lesson2AndDescribeTests =
                 InJj jj ->
                     let
                         mainId =
-                            Dict.get "main" jj.bookmarks |> Maybe.withDefault ""
+                            Dict.get "master" jj.bookmarks |> Maybe.withDefault ""
 
                         pfxLen =
                             Dict.get mainId (Jj.shortestPrefixes jj) |> Maybe.withDefault 1
@@ -457,7 +458,7 @@ lesson2AndDescribeTests =
                 ( InJj initJj, InJj jj ) ->
                     let
                         mainId =
-                            Dict.get "main" initJj.bookmarks |> Maybe.withDefault ""
+                            Dict.get "master" initJj.bookmarks |> Maybe.withDefault ""
                     in
                     Jj.workingCopyCommit jj
                         |> Maybe.map (\wc -> wc.parents == [ mainId ])
@@ -489,7 +490,7 @@ lesson2AndDescribeTests =
                 (Toy.mkJjRepo
                     { commits = [ mBase, mA, mB, mC ]
                     , workingCopyId = mA.changeId
-                    , bookmarks = [ ( "main", mBase.changeId ), ( "a", mA.changeId ), ( "b", mB.changeId ), ( "c", mC.changeId ) ]
+                    , bookmarks = [ ( "master", mBase.changeId ), ( "a", mA.changeId ), ( "b", mB.changeId ), ( "c", mC.changeId ) ]
                     , remoteBookmarks = []
                     , remoteUpstream = Nothing
                     }
@@ -567,7 +568,7 @@ lesson2AndDescribeTests =
                     False
 
         ( _, descImmRes ) =
-            Shell.executeLine "jj describe -r main" afterHotfixEdit
+            Shell.executeLine "jj describe -r master" afterHotfixEdit
 
         okDescImmutable =
             descImmRes.isError
@@ -641,9 +642,9 @@ lesson2AndDescribeTests =
                         _ ->
                             False
     in
-    [ assert "Ch2: jj new main sets working copy parent to main" okNewMainParent "wc.parents did not equal [main]"
-    , assert "Ch2: jj new main resets working copy files to main" okAuthReset "src/snake.rs still contained WIP edit"
-    , assert ("Ch2: jj new " ++ mainShortPfx ++ " resolves prefix to main") okNewPrefixParent "wc.parents did not match main via prefix"
+    [ assert "Ch2: jj new master sets working copy parent to master" okNewMainParent "wc.parents did not equal [master]"
+    , assert "Ch2: jj new master resets working copy files to master" okAuthReset "src/snake.rs still contained WIP edit"
+    , assert ("Ch2: jj new " ++ mainShortPfx ++ " resolves prefix to master") okNewPrefixParent "wc.parents did not match master via prefix"
     , assert "jj log: renders real branching graph with no root dangle" okBranchGraph ("Unexpected log:\n" ++ logText)
     , assert "jj log: 2-parent megamerge renders ├─╮ once per commit" okMg2 ("Unexpected 2-parent log:\n" ++ mg2Text)
     , assert "jj log: 3-parent megamerge renders ├─┬─╮ once per commit" okMg3 ("Unexpected 3-parent log:\n" ++ mg3Text)
@@ -748,7 +749,7 @@ overnightFeatureTests =
                 (Toy.mkJjRepo
                     { commits = [ c0, c1, wc ]
                     , workingCopyId = wc.changeId
-                    , bookmarks = [ ( "main", c0.changeId ), ( "mid", c1.changeId ) ]
+                    , bookmarks = [ ( "master", c0.changeId ), ( "mid", c1.changeId ) ]
                     , remoteBookmarks = []
                     , remoteUpstream = Nothing
                     }
@@ -774,8 +775,8 @@ overnightFeatureTests =
                 (Toy.mkJjRepo
                     { commits = [ c0, wc ]
                     , workingCopyId = wc.changeId
-                    , bookmarks = [ ( "main", c0.changeId ) ]
-                    , remoteBookmarks = [ ( "main@origin", c0.changeId ) ]
+                    , bookmarks = [ ( "master", c0.changeId ) ]
+                    , remoteBookmarks = [ ( "master@origin", c0.changeId ) ]
                     , remoteUpstream = Nothing
                     }
                 )
@@ -970,7 +971,7 @@ overnightFeatureTests =
                    )
 
         ( afterRestoreFrom, restoreFromRes ) =
-            Shell.executeLine "jj restore --from main src/snake.rs" ch3Repo
+            Shell.executeLine "jj restore --from master src/snake.rs" ch3Repo
 
         okRestoreFrom =
             not restoreFromRes.isError
@@ -1017,7 +1018,7 @@ overnightFeatureTests =
         okAutocomplete =
             completedShow == "jj show "
                 && not (List.isEmpty opHints)
-                && List.member "main" newHints
+                && List.member "master" newHints
     in
     [ assert "jj split: bare command emits OpenSplitTui" okBareSplitTui "Did not emit OpenSplitTui"
     , assert "jj split: applySplit without -m emits OpenDescribeBuffer" okSplitNoMsgOpensEditor "Expected ModeDescribe buffer after split"
@@ -1037,7 +1038,7 @@ overnightFeatureTests =
     , assert "jj prev: creates new empty @ on parent commit" okPrevNew "Failed to create empty @ on parent"
     , assert "jj next: errors when multiple children exist" okAmbigNext "Expected ambiguous child error"
     , assert "jj restore: reverts src/config.rs to parent content" okRestore "src/config.rs was not restored"
-    , assert "jj restore --from: restores src/snake.rs from main" okRestoreFrom "src/snake.rs still contained mode_label"
+    , assert "jj restore --from: restores src/snake.rs from master" okRestoreFrom "src/snake.rs still contained mode_label"
     , assert "jj duplicate: creates a new commit copy" okDup "Commit count did not increase"
     , assert "autocomplete: completes jj show, op IDs, and bookmarks" okAutocomplete ("show=" ++ completedShow)
     ]
@@ -1054,10 +1055,10 @@ colocatedUnitTests =
                 { git =
                     Toy.mkGitRepo
                         { commits = [ c0 ]
-                        , branches = [ ( "main", c0.id ) ]
-                        , remoteBranches = [ ( "origin/main", c0.id ) ]
+                        , branches = [ ( "master", c0.id ) ]
+                        , remoteBranches = [ ( "origin/master", c0.id ) ]
                         , remoteCommits = []
-                        , head = Attached "main"
+                        , head = Attached "master"
                         }
                 , jj = Nothing
                 , gitSawLogAfterColocate = False
@@ -1146,7 +1147,7 @@ rebaseAndGraphTests =
                             prefixOf "docs: list restart key" initRepo
 
                         ( afterOntoMain, resOntoMain ) =
-                            Shell.executeLine ("jj rebase -r " ++ vPfx ++ " -o main") initRepo
+                            Shell.executeLine ("jj rebase -r " ++ vPfx ++ " -o master") initRepo
 
                         ( _, resOntoPrefix ) =
                             Shell.executeLine ("jj rebase -r " ++ vPfx ++ " -o " ++ mainPfx) initRepo
@@ -1162,7 +1163,7 @@ rebaseAndGraphTests =
                                 InJj jj ->
                                     let
                                         mainId =
-                                            Dict.get "main" jj.bookmarks |> Maybe.withDefault ""
+                                            Dict.get "master" jj.bookmarks |> Maybe.withDefault ""
 
                                         widenCommit =
                                             findByDesc "Widen board" jj
@@ -1217,7 +1218,7 @@ rebaseAndGraphTests =
                                 _ ->
                                     ( False, False, "Expected InJj" )
                     in
-                    [ assert "Ch5: jj rebase -r ... -o main succeeds" okOntoMain "Expected -o main to work"
+                    [ assert "Ch5: jj rebase -r ... -o master succeeds" okOntoMain "Expected -o master to work"
                     , assert ("Ch5: jj rebase -r ... -o " ++ mainPfx ++ " succeeds") okOntoPrefix ("Expected -o " ++ mainPfx ++ " to work")
                     , assert "Ch5: plucked commit and stitched child keep exact diffs" okPluckClean "Plucked commit or child carried wrong diff"
                     , assert "Ch5: jj log keeps branches contiguous (DFS)" okCh5Order ch5Detail
@@ -1250,10 +1251,10 @@ rebaseAndGraphTests =
                                     ""
 
                         ( afterRebase, _ ) =
-                            Shell.executeLine ("jj rebase -s " ++ feat1Pfx ++ " -d main") initRepo
+                            Shell.executeLine ("jj rebase -s " ++ feat1Pfx ++ " -d master") initRepo
 
                         ( afterNewMain, _ ) =
-                            Shell.executeLine "jj new main" afterRebase
+                            Shell.executeLine "jj new master" afterRebase
 
                         ( okOrder, detail ) =
                             case afterNewMain of
@@ -1274,7 +1275,7 @@ rebaseAndGraphTests =
                                             [ "@"
                                             , "feat 2: v2 banner"
                                             , "feat 1: set width 36"
-                                            , "main: set width 24"
+                                            , "master: set width 24"
                                             , "Initial snake game"
                                             ]
                                     in
@@ -1283,7 +1284,7 @@ rebaseAndGraphTests =
                                 _ ->
                                     ( False, "Expected InJj" )
                     in
-                    assert "Ch7: after jj new main, jj log keeps @ and feat stack contiguous" okOrder detail
+                    assert "Ch7: after jj new master, jj log keeps @ and feat stack contiguous" okOrder detail
     in
     ch5Tests ++ [ ch7Test ]
 
@@ -1328,9 +1329,9 @@ resolveAndCh7Tests =
                 okCleanListErrors =
                     cleanListRes.isError
 
-                -- Step 1: rebase conflicted stack onto main
+                -- Step 1: rebase conflicted stack onto master
                 ( afterRebaseMain, _ ) =
-                    Shell.executeLine ("jj rebase -s " ++ f1Pfx ++ " -o main") initRepo
+                    Shell.executeLine ("jj rebase -s " ++ f1Pfx ++ " -o master") initRepo
 
                 -- jj resolve -l lists src/config.rs on feat 1
                 ( _, listRes ) =
@@ -1422,7 +1423,7 @@ resolveAndCh7Tests =
                     Shell.executeLine "jj git fetch" afterRebaseMain
 
                 ( afterRebaseOrigin, rebaseOriginRes ) =
-                    Shell.executeLine ("jj rebase -s " ++ f1Pfx ++ " -o main@origin") afterFetch
+                    Shell.executeLine ("jj rebase -s " ++ f1Pfx ++ " -o master@origin") afterFetch
 
                 rebaseOriginText =
                     linesToText rebaseOriginRes.output
@@ -1501,9 +1502,115 @@ resolveAndCh7Tests =
             , assert "jj resolve: applyResolve rejects remaining conflict markers" okRejectMarkers "Expected marker check error"
             , assert "jj resolve: applyResolve clears commit and auto-rebases descendants" okApplyResolvesDesc "Conflicts remained after applyResolve"
             , assert "jj resolve --tool :ours picks left side" okOurs "Expected width: 24 after :ours"
-            , assert "Ch7: rebase onto main@origin auto-resolves feat 1 and keeps only feat 2 main.rs conflict" okAlgebraic algebraicDetail
+            , assert "Ch7: rebase onto master@origin auto-resolves feat 1 and keeps only feat 2 main.rs conflict" okAlgebraic algebraicDetail
             , assert "Ch7: jj resolve -r <f2> --tool :theirs clears all conflicts" okResolveF2 "Conflicts remained after resolving feat 2"
             ]
+
+
+undoAndPushTests : List TestResult
+undoAndPushTests =
+    let
+        ch9Test =
+            case Catalog.chapterById "time-travel" of
+                Nothing ->
+                    assert "Ch9 loaded" False "Chapter 'time-travel' not found"
+
+                Just ch9 ->
+                    let
+                        ( afterAbandon, _ ) =
+                            Shell.executeLine "jj abandon feat" (ch9.setup ())
+
+                        ( afterUndo, _ ) =
+                            Shell.executeLine "jj undo" afterAbandon
+
+                        ( okUndoLog, detail ) =
+                            case afterUndo of
+                                InJj jj ->
+                                    let
+                                        descs =
+                                            List.map .description jj.opLog
+
+                                        hasUndoHead =
+                                            List.head descs
+                                                |> Maybe.map (String.startsWith "undo:")
+                                                |> Maybe.withDefault False
+
+                                        keptAbandon =
+                                            List.any (String.startsWith "abandon ") descs
+                                    in
+                                    ( hasUndoHead && keptAbandon && List.length jj.opLog >= 3
+                                    , "opLog=" ++ String.join " | " descs
+                                    )
+
+                                _ ->
+                                    ( False, "Expected InJj" )
+                    in
+                    assert "Ch9: jj undo appends undo op while keeping abandon in op log" okUndoLog detail
+
+        ch11Tests =
+            case Catalog.chapterById "bookmarks-and-push" of
+                Nothing ->
+                    [ assert "Ch11 loaded" False "Chapter 'bookmarks-and-push' not found" ]
+
+                Just ch11 ->
+                    let
+                        r0 =
+                            ch11.setup ()
+
+                        ( r1, _ ) =
+                            Shell.executeLine "jj git fetch" r0
+
+                        ( r2, _ ) =
+                            Shell.executeLine "jj rebase -s @- -d master@origin" r1
+
+                        ( r3, _ ) =
+                            Shell.executeLine "jj bookmark create feat/scoring -r @-" r2
+
+                        ( rBareWarn, bareWarnRes ) =
+                            Shell.executeLine "jj git push" r3
+
+                        bareWarnText =
+                            linesToText bareWarnRes.output
+
+                        notPushedYet =
+                            case rBareWarn of
+                                InColocated col ->
+                                    col.jj
+                                        |> Maybe.map (\jj -> not (Dict.member "feat/scoring@origin" jj.remoteBookmarks))
+                                        |> Maybe.withDefault False
+
+                                _ ->
+                                    False
+
+                        okWarn =
+                            not bareWarnRes.isError
+                                && notPushedYet
+                                && String.contains "jj bookmark track feat/scoring" bareWarnText
+
+                        ( rTracked, trackRes ) =
+                            Shell.executeLine "jj bookmark track feat/scoring --remote=origin" rBareWarn
+
+                        ( rPushed, pushRes ) =
+                            Shell.executeLine "jj git push" rTracked
+
+                        okPushed =
+                            not trackRes.isError
+                                && not pushRes.isError
+                                && (case rPushed of
+                                        InColocated col ->
+                                            col.jj
+                                                |> Maybe.map (\jj -> Dict.member "feat/scoring@origin" jj.remoteBookmarks)
+                                                |> Maybe.withDefault False
+
+                                        _ ->
+                                            False
+                                   )
+                    in
+                    [ assert "Ch11: bare jj git push warns on untracked bookmark with track hint" okWarn ("Unexpected: " ++ bareWarnText)
+                    , assert "Ch11: jj bookmark track + bare jj git push pushes feat/scoring@origin" okPushed "Bookmark did not push after tracking"
+                    ]
+    in
+    ch9Test :: ch11Tests
 
 
 sequentialProgressTests : List TestResult

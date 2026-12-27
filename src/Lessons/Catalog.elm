@@ -219,10 +219,10 @@ ch01ColocateStart =
                 { git =
                     Toy.mkGitRepo
                         { commits = [ c0, c1 ]
-                        , branches = [ ( "main", c1.id ) ]
-                        , remoteBranches = [ ( "origin/main", c0.id ) ]
+                        , branches = [ ( "master", c1.id ) ]
+                        , remoteBranches = [ ( "origin/master", c0.id ) ]
                         , remoteCommits = []
-                        , head = Attached "main"
+                        , head = Attached "master"
                         }
                 , jj = Nothing
                 , gitSawLogAfterColocate = False
@@ -322,8 +322,8 @@ ch02Interruption =
                 (Toy.mkJjRepo
                     { commits = [ c0, feat ]
                     , workingCopyId = feat.changeId
-                    , bookmarks = [ ( "main", c0.changeId ) ]
-                    , remoteBookmarks = [ ( "main@origin", c0.changeId ) ]
+                    , bookmarks = [ ( "master", c0.changeId ) ]
+                    , remoteBookmarks = [ ( "master@origin", c0.changeId ) ]
                     , remoteUpstream = Nothing
                     }
                 )
@@ -332,23 +332,23 @@ ch02Interruption =
     , number = 2
     , act = Act1MentalModel
     , title = "The Interruption"
-    , subtitle = "Urgent fix on main with zero stashing."
-    , story = "You're halfway through tuning src/snake.rs when a friend says the game feels sluggish: tick_ms in src/config.rs should drop from 120 to 80 right on top of main."
-    , gitAside = "In Git, switching to main would fail with a dirty tree — forcing git stash, switch, fix, commit, switch back, and stash pop."
+    , subtitle = "Urgent fix on master with zero stashing."
+    , story = "You're halfway through tuning src/snake.rs when a friend says the game feels sluggish: tick_ms in src/config.rs should drop from 120 to 80 right on top of master."
+    , gitAside = "In Git, switching to master would fail with a dirty tree — forcing git stash, switch, fix, commit, switch back, and stash pop."
     , initialFile = "src/snake.rs"
     , setup = setup
     , steps =
-        [ { id = "c2-new-main"
-          , title = "Jump straight off main"
-          , instruction = "Start a brand new commit directly on top of main. Your WIP src/snake.rs commit stays safely right where it is."
-          , exampleCmd = \_ -> "jj new main"
+        [ { id = "c2-new-master"
+          , title = "Jump straight off master"
+          , instruction = "Start a brand new commit directly on top of master. Your WIP src/snake.rs commit stays safely right where it is."
+          , exampleCmd = \_ -> "jj new master"
           , check =
                 \ctx ->
                     case ctx.repo of
                         InJj jj ->
                             let
                                 mainId =
-                                    Dict.get "main" jj.bookmarks |> Maybe.withDefault ""
+                                    Dict.get "master" jj.bookmarks |> Maybe.withDefault ""
                             in
                             Dict.values jj.commits |> List.any (\c -> not c.immutable && List.member mainId c.parents && not (String.startsWith "WIP:" c.description))
 
@@ -429,8 +429,8 @@ ch03EditOlderCommit =
                 (Toy.mkJjRepo
                     { commits = [ c0, a, b, c ]
                     , workingCopyId = c.changeId
-                    , bookmarks = [ ( "main", c0.changeId ) ]
-                    , remoteBookmarks = [ ( "main@origin", c0.changeId ) ]
+                    , bookmarks = [ ( "master", c0.changeId ) ]
+                    , remoteBookmarks = [ ( "master@origin", c0.changeId ) ]
                     , remoteUpstream = Nothing
                     }
                 )
@@ -441,7 +441,7 @@ ch03EditOlderCommit =
     , title = "Fixing an Older Commit"
     , subtitle = "Edit commit A directly — B and C auto-rebase."
     , story = "You built a 3-commit stack (A → B → C). While testing C, you spot a typo in commit A's src/snake.rs: mode_label returns \"trubo\" instead of \"turbo\"."
-    , gitAside = "In Git, you'd run git rebase -i main, mark A as edit, amend, and rebase --continue."
+    , gitAside = "In Git, you'd run git rebase -i master, mark A as edit, amend, and rebase --continue."
     , initialFile = "src/snake.rs"
     , setup = setup
     , steps =
@@ -524,8 +524,8 @@ ch04SplitCommit =
                 (Toy.mkJjRepo
                     { commits = [ c0, mixed ]
                     , workingCopyId = mixed.changeId
-                    , bookmarks = [ ( "main", c0.changeId ) ]
-                    , remoteBookmarks = [ ( "main@origin", c0.changeId ) ]
+                    , bookmarks = [ ( "master", c0.changeId ) ]
+                    , remoteBookmarks = [ ( "master@origin", c0.changeId ) ]
                     , remoteUpstream = Nothing
                     }
                 )
@@ -613,8 +613,8 @@ ch05PluckCommit =
                 (Toy.mkJjRepo
                     { commits = [ c0, m1, a, b, c ]
                     , workingCopyId = c.changeId
-                    , bookmarks = [ ( "main", m1.changeId ) ]
-                    , remoteBookmarks = [ ( "main@origin", m1.changeId ) ]
+                    , bookmarks = [ ( "master", m1.changeId ) ]
+                    , remoteBookmarks = [ ( "master@origin", m1.changeId ) ]
                     , remoteUpstream = Nothing
                     }
                 )
@@ -624,7 +624,7 @@ ch05PluckCommit =
     , act = Act2Rewriting
     , title = "Plucking a Single Commit"
     , subtitle = "Move one commit (-r) and watch its children stitch cleanly."
-    , story = "A friend asks to land just the middle commit \"Add space in format_score\" directly on top of main — without bringing \"Widen board\" along."
+    , story = "A friend asks to land just the middle commit \"Add space in format_score\" directly on top of master — without bringing \"Widen board\" along."
     , gitAside = "In Git, that means 3-argument git rebase --onto or duplicating the commit with git cherry-pick."
     , initialFile = "src/render.rs"
     , setup = setup
@@ -636,16 +636,16 @@ ch05PluckCommit =
           , check = \ctx -> ranPrefix "jj log" ctx
           }
         , { id = "c5-rebase"
-          , title = "Pluck the middle commit onto main"
-          , instruction = "Use -r (single revision) to move only that commit onto main. Its child stitches onto \"Widen board\" automatically!"
-          , exampleCmd = \repo -> "jj rebase -r " ++ jjCommitIdByDesc "format_score" repo ++ " -d main"
+          , title = "Pluck the middle commit onto master"
+          , instruction = "Use -r (single revision) to move only that commit onto master. Its child stitches onto \"Widen board\" automatically!"
+          , exampleCmd = \repo -> "jj rebase -r " ++ jjCommitIdByDesc "format_score" repo ++ " -d master"
           , check =
                 \ctx ->
                     case ctx.repo of
                         InJj jj ->
                             let
                                 mainId =
-                                    Dict.get "main" jj.bookmarks |> Maybe.withDefault ""
+                                    Dict.get "master" jj.bookmarks |> Maybe.withDefault ""
                             in
                             Dict.values jj.commits
                                 |> List.any (\c -> String.contains "format_score" c.description && List.member mainId c.parents)
@@ -691,8 +691,8 @@ ch06AbsorbFeedback =
                 (Toy.mkJjRepo
                     { commits = [ c0, c1, c2, c3, wc ]
                     , workingCopyId = wc.changeId
-                    , bookmarks = [ ( "main", c0.changeId ) ]
-                    , remoteBookmarks = [ ( "main@origin", c0.changeId ) ]
+                    , bookmarks = [ ( "master", c0.changeId ) ]
+                    , remoteBookmarks = [ ( "master@origin", c0.changeId ) ]
                     , remoteUpstream = Nothing
                     }
                 )
@@ -787,10 +787,10 @@ ch07FirstClassConflicts =
                     Toy.mkJjCommit { changeSeed = "c7:base", parents = [], description = "Initial snake game", files = Toy.baseFiles, immutable = True, timestamp = 1 }
 
                 m1 =
-                    Toy.mkJjCommit { changeSeed = "c7:main", parents = [ c0.changeId ], description = "main: set width 24", files = Dict.insert "src/config.rs" mainConfig Toy.baseFiles, immutable = True, timestamp = 2 }
+                    Toy.mkJjCommit { changeSeed = "c7:main", parents = [ c0.changeId ], description = "master: set width 24", files = Dict.insert "src/config.rs" mainConfig Toy.baseFiles, immutable = True, timestamp = 2 }
 
                 m2 =
-                    Toy.mkJjCommit { changeSeed = "c7:main2", parents = [ m1.changeId ], description = "main: revert width 24, brand SNAKE 1.0", files = Dict.insert "src/main.rs" mainV2Banner Toy.baseFiles, immutable = True, timestamp = 5 }
+                    Toy.mkJjCommit { changeSeed = "c7:main2", parents = [ m1.changeId ], description = "master: revert width 24, brand SNAKE 1.0", files = Dict.insert "src/main.rs" mainV2Banner Toy.baseFiles, immutable = True, timestamp = 5 }
 
                 f1 =
                     Toy.mkJjCommit { changeSeed = "c7:f1", parents = [ c0.changeId ], description = "feat 1: set width 36", files = Dict.insert "src/config.rs" featConfig Toy.baseFiles, immutable = False, timestamp = 3 }
@@ -802,12 +802,12 @@ ch07FirstClassConflicts =
                 (Toy.mkJjRepo
                     { commits = [ c0, m1, f1, f2 ]
                     , workingCopyId = f2.changeId
-                    , bookmarks = [ ( "main", m1.changeId ) ]
-                    , remoteBookmarks = [ ( "main@origin", m1.changeId ) ]
+                    , bookmarks = [ ( "master", m1.changeId ) ]
+                    , remoteBookmarks = [ ( "master@origin", m1.changeId ) ]
                     , remoteUpstream =
                         Just
                             { newCommits = [ m2 ]
-                            , updatedRemoteBookmarks = Dict.singleton "main@origin" m2.changeId
+                            , updatedRemoteBookmarks = Dict.singleton "master@origin" m2.changeId
                             }
                     }
                 )
@@ -817,7 +817,7 @@ ch07FirstClassConflicts =
     , act = Act3Superpowers
     , title = "First-Class Conflicts"
     , subtitle = "Rebases never fail — and conflicts can even vanish on their own."
-    , story = "Both main (width 24) and feat 1 (width 36) edited src/config.rs. Rebase anyway, leave the conflict alone while you keep working, then fetch upstream and watch feat 1's conflict disappear automatically!"
+    , story = "Both master (width 24) and feat 1 (width 36) edited src/config.rs. Rebase anyway, leave the conflict alone while you keep working, then fetch upstream and watch feat 1's conflict disappear automatically!"
     , gitAside = "In Git, a conflict halts rebase in detached HEAD limbo until you resolve or abort right now."
     , initialFile = "src/config.rs"
     , setup = setup
@@ -825,14 +825,14 @@ ch07FirstClassConflicts =
         [ { id = "c7-rebase"
           , title = "Rebase the conflicted stack"
           , instruction = "Notice jj succeeds immediately! The conflict is simply stored inside feat 1 (and propagated to feat 2)."
-          , exampleCmd = \repo -> "jj rebase -s " ++ jjCommitIdByDesc "feat 1:" repo ++ " -o main"
+          , exampleCmd = \repo -> "jj rebase -s " ++ jjCommitIdByDesc "feat 1:" repo ++ " -o master"
           , check =
                 \ctx ->
                     case ctx.repo of
                         InJj jj ->
                             let
                                 mainId =
-                                    Dict.get "main" jj.bookmarks |> Maybe.withDefault ""
+                                    Dict.get "master" jj.bookmarks |> Maybe.withDefault ""
                             in
                             Dict.values jj.commits
                                 |> List.any (\c -> String.startsWith "feat 1:" c.description && List.member mainId c.parents)
@@ -842,15 +842,15 @@ ch07FirstClassConflicts =
           }
         , { id = "c7-switch"
           , title = "Switch away while still conflicted"
-          , instruction = "Prove you aren't trapped: jump cleanly onto main with jj new main."
-          , exampleCmd = \_ -> "jj new main"
+          , instruction = "Prove you aren't trapped: jump cleanly onto master with jj new master."
+          , exampleCmd = \_ -> "jj new master"
           , check =
                 \ctx ->
                     case ctx.repo of
                         InJj jj ->
                             let
                                 mainId =
-                                    Dict.get "main" jj.bookmarks |> Maybe.withDefault ""
+                                    Dict.get "master" jj.bookmarks |> Maybe.withDefault ""
                             in
                             Jj.workingCopyCommit jj
                                 |> Maybe.map (\wc -> List.member mainId wc.parents && not (String.startsWith "feat 1:" wc.description))
@@ -861,7 +861,7 @@ ch07FirstClassConflicts =
           }
         , { id = "c7-fetch"
           , title = "Fetch upstream updates"
-          , instruction = "A teammate reverted width 24 back to 20 and updated the banner to \"SNAKE 1.0\". Fetch main@origin."
+          , instruction = "A teammate reverted width 24 back to 20 and updated the banner to \"SNAKE 1.0\". Fetch master@origin."
           , exampleCmd = \_ -> "jj git fetch"
           , check =
                 \ctx ->
@@ -873,16 +873,16 @@ ch07FirstClassConflicts =
                             False
           }
         , { id = "c7-rebase-origin"
-          , title = "Rebase onto main@origin"
-          , instruction = "Rebase your conflicted stack onto main@origin. Because upstream reverted width 24, feat 1's src/config.rs conflict cancels out algebraically and vanishes!"
-          , exampleCmd = \repo -> "jj rebase -s " ++ jjCommitIdByDesc "feat 1:" repo ++ " -o main@origin"
+          , title = "Rebase onto master@origin"
+          , instruction = "Rebase your conflicted stack onto master@origin. Because upstream reverted width 24, feat 1's src/config.rs conflict cancels out algebraically and vanishes!"
+          , exampleCmd = \repo -> "jj rebase -s " ++ jjCommitIdByDesc "feat 1:" repo ++ " -o master@origin"
           , check =
                 \ctx ->
                     case ctx.repo of
                         InJj jj ->
                             let
                                 originId =
-                                    Dict.get "main@origin" jj.remoteBookmarks |> Maybe.withDefault ""
+                                    Dict.get "master@origin" jj.remoteBookmarks |> Maybe.withDefault ""
                             in
                             Dict.values jj.commits
                                 |> List.any
@@ -937,12 +937,12 @@ ch08Megamerge =
                     { commits = [ c0, fSpeed, fBanner, fRender ]
                     , workingCopyId = fSpeed.changeId
                     , bookmarks =
-                        [ ( "main", c0.changeId )
+                        [ ( "master", c0.changeId )
                         , ( "speed", fSpeed.changeId )
                         , ( "banner", fBanner.changeId )
                         , ( "render", fRender.changeId )
                         ]
-                    , remoteBookmarks = [ ( "main@origin", c0.changeId ) ]
+                    , remoteBookmarks = [ ( "master@origin", c0.changeId ) ]
                     , remoteUpstream = Nothing
                     }
                 )
@@ -952,7 +952,7 @@ ch08Megamerge =
     , act = Act3Superpowers
     , title = "The Megamerge"
     , subtitle = "Test 3 independent PRs together without tangling them."
-    , story = "You have three independent features (speed, banner, render) branched off main. Combine them temporarily in @ so you can playtest all three together."
+    , story = "You have three independent features (speed, banner, render) branched off master. Combine them temporarily in @ so you can playtest all three together."
     , gitAside = "In Git, octopus merges are painful to rewrite through. In jj, disposable megamerges are a daily superpower."
     , initialFile = "src/snake.rs"
     , setup = setup
@@ -977,9 +977,9 @@ ch08Megamerge =
           , check = \ctx -> jjAnyCommitContains "src/snake.rs" "65" ctx.repo
           }
         , { id = "c8-squash"
-          , title = "Route the tweak back into speed"
-          , instruction = "Squash your change straight back into the speed branch — keeping banner and render completely separate."
-          , exampleCmd = \_ -> "jj squash --into speed"
+          , title = "Absorb the tweak straight into speed"
+          , instruction = "Run jj absorb — jj traces your src/snake.rs edit straight back into the speed branch, keeping banner and render completely separate."
+          , exampleCmd = \_ -> "jj absorb"
           , check =
                 \ctx ->
                     case ctx.repo of
@@ -1024,8 +1024,8 @@ ch09TimeTravel =
                 (Toy.mkJjRepo
                     { commits = [ c0, precious ]
                     , workingCopyId = precious.changeId
-                    , bookmarks = [ ( "main", c0.changeId ), ( "feat", precious.changeId ) ]
-                    , remoteBookmarks = [ ( "main@origin", c0.changeId ) ]
+                    , bookmarks = [ ( "master", c0.changeId ), ( "feat", precious.changeId ) ]
+                    , remoteBookmarks = [ ( "master@origin", c0.changeId ) ]
                     , remoteUpstream = Nothing
                     }
                 )
@@ -1087,7 +1087,7 @@ ch10Revsets =
                     { base = Toy.configBase
                     , left = Toy.replaceLine "width: 20" "width: 24" Toy.configBase
                     , right = Toy.replaceLine "width: 20" "width: 36" Toy.configBase
-                    , leftLabel = "main"
+                    , leftLabel = "master"
                     , rightLabel = "exp"
                     }
                 )
@@ -1134,8 +1134,8 @@ ch10Revsets =
                 (Toy.mkJjRepo
                     { commits = [ c0, realWork, empty1, empty2, expConflict, wcClean ]
                     , workingCopyId = wcClean.changeId
-                    , bookmarks = [ ( "main", c0.changeId ) ]
-                    , remoteBookmarks = [ ( "main@origin", c0.changeId ) ]
+                    , bookmarks = [ ( "master", c0.changeId ) ]
+                    , remoteBookmarks = [ ( "master@origin", c0.changeId ) ]
                     , remoteUpstream = Nothing
                     }
                 )
@@ -1221,12 +1221,12 @@ ch11BookmarksAndPush =
                     Toy.mkJjRepo
                         { commits = [ c0, localWork, wcClean ]
                         , workingCopyId = wcClean.changeId
-                        , bookmarks = [ ( "main", c0.changeId ) ]
-                        , remoteBookmarks = [ ( "main@origin", c0.changeId ) ]
+                        , bookmarks = [ ( "master", c0.changeId ) ]
+                        , remoteBookmarks = [ ( "master@origin", c0.changeId ) ]
                         , remoteUpstream =
                             Just
                                 { newCommits = [ upstreamMain ]
-                                , updatedRemoteBookmarks = Dict.singleton "main@origin" upstreamMain.changeId
+                                , updatedRemoteBookmarks = Dict.singleton "master@origin" upstreamMain.changeId
                                 }
                         }
 
@@ -1258,7 +1258,7 @@ ch11BookmarksAndPush =
     , steps =
         [ { id = "c11-fetch"
           , title = "Fetch upstream updates"
-          , instruction = "Pull new commits into main@origin with jj git fetch."
+          , instruction = "Pull new commits into master@origin with jj git fetch."
           , exampleCmd = \_ -> "jj git fetch"
           , check =
                 \ctx ->
@@ -1270,9 +1270,9 @@ ch11BookmarksAndPush =
                             False
           }
         , { id = "c11-rebase"
-          , title = "Rebase onto main@origin"
-          , instruction = "Move your scoring commit cleanly on top of the fetched main@origin."
-          , exampleCmd = \_ -> "jj rebase -s @- -d main@origin"
+          , title = "Rebase onto master@origin"
+          , instruction = "Move your scoring commit cleanly on top of the fetched master@origin."
+          , exampleCmd = \_ -> "jj rebase -s @- -d master@origin"
           , check =
                 \ctx ->
                     case ctx.repo of
@@ -1281,7 +1281,7 @@ ch11BookmarksAndPush =
                                 Just jj ->
                                     let
                                         remoteMain =
-                                            Dict.get "main@origin" jj.remoteBookmarks |> Maybe.withDefault ""
+                                            Dict.get "master@origin" jj.remoteBookmarks |> Maybe.withDefault ""
                                     in
                                     Dict.values jj.commits
                                         |> List.any (\c -> String.contains "food points" c.description && List.member remoteMain c.parents)
@@ -1301,7 +1301,7 @@ ch11BookmarksAndPush =
                     case ctx.repo of
                         InColocated col ->
                             col.jj
-                                |> Maybe.map (\jj -> Dict.size jj.bookmarks > 1 || (Dict.keys jj.remoteBookmarks |> List.any (\k -> k /= "main@origin")))
+                                |> Maybe.map (\jj -> Dict.size jj.bookmarks > 1 || (Dict.keys jj.remoteBookmarks |> List.any (\k -> k /= "master@origin")))
                                 |> Maybe.withDefault False
 
                         _ ->
@@ -1309,14 +1309,14 @@ ch11BookmarksAndPush =
           }
         , { id = "c11-push"
           , title = "Push to origin"
-          , instruction = "Push feat/scoring to your simulated remote."
+          , instruction = "Use -b feat/scoring to auto-track and push on the first time — or run 'jj bookmark track feat/scoring --remote=origin' and then bare 'jj git push' (which works on every push after tracking)."
           , exampleCmd = \_ -> "jj git push -b feat/scoring"
           , check =
                 \ctx ->
                     case ctx.repo of
                         InColocated col ->
                             col.jj
-                                |> Maybe.map (\jj -> Dict.keys jj.remoteBookmarks |> List.any (\k -> k /= "main@origin"))
+                                |> Maybe.map (\jj -> Dict.keys jj.remoteBookmarks |> List.any (\k -> k /= "master@origin"))
                                 |> Maybe.withDefault False
 
                         _ ->
@@ -1342,8 +1342,8 @@ ch12ZeroLockIn =
                     Toy.mkJjRepo
                         { commits = [ c0, wc ]
                         , workingCopyId = wc.changeId
-                        , bookmarks = [ ( "main", c0.changeId ) ]
-                        , remoteBookmarks = [ ( "main@origin", c0.changeId ) ]
+                        , bookmarks = [ ( "master", c0.changeId ) ]
+                        , remoteBookmarks = [ ( "master@origin", c0.changeId ) ]
                         , remoteUpstream = Nothing
                         }
 
@@ -1443,7 +1443,7 @@ rosettaStone =
     , { category = "Everyday", gitCmd = "git add . && git commit -m \"msg\"", jjCmd = "jj commit [-m \"msg\"]", note = "Bare jj commit or jj describe opens the editor" }
     , { category = "Everyday", gitCmd = "git commit --amend", jjCmd = "jj squash (or jj describe)", note = "Edit files directly inside any commit" }
     , { category = "Everyday", gitCmd = "git checkout -- <file>", jjCmd = "jj restore [--from rev] [files]", note = "Discard edits or restore from any revision" }
-    , { category = "Context", gitCmd = "git stash && git switch main", jjCmd = "jj new main", note = "Your WIP stays safely in its own commit" }
+    , { category = "Context", gitCmd = "git stash && git switch master", jjCmd = "jj new master", note = "Your WIP stays safely in its own commit" }
     , { category = "Context", gitCmd = "git switch <branch>", jjCmd = "jj edit <rev>", note = "No branch name required" }
     , { category = "Context", gitCmd = "git checkout HEAD~1 / HEAD@{1}", jjCmd = "jj prev / jj next [--edit]", note = "Walk up/down a linear stack effortlessly" }
     , { category = "Rewrite", gitCmd = "git rebase -i HEAD~3 (edit)", jjCmd = "jj edit <rev>", note = "Descendants auto-rebase on every edit" }

@@ -798,7 +798,10 @@ candidatePool state preceding =
             jjOpIds
 
         [ "jj", "bookmark" ] ->
-            [ "list", "create", "set", "move", "delete" ]
+            [ "list", "create", "set", "move", "track", "delete" ]
+
+        [ "jj", "bookmark", "track" ] ->
+            jjBookmarks
 
         [ "jj", "bookmark", "set" ] ->
             jjBookmarks

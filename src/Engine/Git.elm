@@ -2089,7 +2089,7 @@ cmdFetch repo =
             nextRemote =
                 case latestMain of
                     Just id ->
-                        Dict.insert "origin/main" id repo.remoteBranches
+                        Dict.insert "origin/master" id repo.remoteBranches
 
                     Nothing ->
                         repo.remoteBranches
@@ -2097,7 +2097,7 @@ cmdFetch repo =
         ( { repo | commits = mergedCommits, remoteBranches = nextRemote, remoteCommits = Dict.empty }
         , resultWithLines
             [ [ ansi Cyan "From origin" ]
-            , [ ansi Default "   updated origin/main" ]
+            , [ ansi Default "   updated origin/master" ]
             ]
         )
 

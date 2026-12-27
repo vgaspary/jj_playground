@@ -291,7 +291,7 @@ viewCourseComplete cfg =
                 ]
             , div [ Attr.class "ck-install-list" ]
                 [ renderInstallCmd "brew install jj"
-                , renderInstallCmd "cargo install --locked jj-cli"
+                , renderInstallCmd "cargo binstall --strategies crate-meta-data jj-cli"
                 , renderInstallCmd "pacman -S jujutsu"
                 ]
             , div [ Attr.class "ck-ext-links" ]

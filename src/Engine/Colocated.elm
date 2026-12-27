@@ -131,12 +131,18 @@ initColocate col =
                     , timestamp = git.stepCounter + 10
                     }
 
+                trackedBookmarks =
+                    Dict.keys bookmarks
+                        |> List.filter (\n -> Dict.member (n ++ "@origin") remoteBookmarks)
+                        |> Set.fromList
+
                 jjRepo : JjRepo
                 jjRepo =
                     { commits = Dict.insert wcChgId wcCommit jjCommits
                     , workingCopyId = wcChgId
                     , bookmarks = bookmarks
                     , remoteBookmarks = remoteBookmarks
+                    , trackedBookmarks = trackedBookmarks
                     , remoteUpstream = Nothing
                     , opLog = []
                     , undoCursor = Nothing
@@ -182,7 +188,10 @@ removeJjDir col =
                     syncJjToGit col.git (Maybe.withDefault (emptyJj) col.jj)
 
                 restoredHead =
-                    if Dict.member "main" syncedGit.branches then
+                    if Dict.member "master" syncedGit.branches then
+                        Attached "master"
+
+                    else if Dict.member "main" syncedGit.branches then
                         Attached "main"
 
                     else
@@ -206,6 +215,7 @@ emptyJj =
     , workingCopyId = ""
     , bookmarks = Dict.empty
     , remoteBookmarks = Dict.empty
+    , trackedBookmarks = Set.empty
     , remoteUpstream = Nothing
     , opLog = []
     , undoCursor = Nothing

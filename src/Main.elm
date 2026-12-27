@@ -19,7 +19,7 @@ import Set exposing (Set)
 import View.Inspector as Inspector
 import View.Layout as Layout
 import View.Timeline as Timeline
-import View.Types exposing (CenterTab(..), DescribeBuffer, Msg(..), SplitTuiState, TermEntry, Theme(..), ViewMode(..))
+import View.Types exposing (CenterTab(..), DescribeBuffer, Msg(..), ResolveBuffer, SplitTuiState, TermEntry, Theme(..), ViewMode(..))
 import View.VsCode as VsCode
 
 
@@ -62,6 +62,7 @@ type alias Model =
     , editorDraft : String
     , editorDirty : Bool
     , describeBuffer : Maybe DescribeBuffer
+    , resolveBuffer : Maybe ResolveBuffer
     , selectedCommit : Maybe String
     , centerTab : CenterTab
     , termEntries : List TermEntry
@@ -137,6 +138,7 @@ init flags =
             , editorDraft = readFileText firstChapter.initialFile initialRepo
             , editorDirty = False
             , describeBuffer = Nothing
+            , resolveBuffer = Nothing
             , selectedCommit = Nothing
             , centerTab = TabTerminal
             , termEntries = []
@@ -250,6 +252,7 @@ update msg model =
                 | activeFile = path
                 , selectedCommit = Nothing
                 , describeBuffer = Nothing
+                , resolveBuffer = Nothing
                 , editorDraft = readFileText path model.repoState
                 , editorDirty = False
               }
@@ -257,7 +260,7 @@ update msg model =
             )
 
         SelectCommit cid ->
-            ( { model | selectedCommit = Just cid, describeBuffer = Nothing }, Cmd.none )
+            ( { model | selectedCommit = Just cid, describeBuffer = Nothing, resolveBuffer = Nothing }, Cmd.none )
 
         CloseCommitDiff ->
             ( { model | selectedCommit = Nothing }, Cmd.none )
@@ -268,7 +271,12 @@ update msg model =
                     ( { model | describeBuffer = Just { buf | draft = val } }, Cmd.none )
 
                 Nothing ->
-                    ( { model | editorDraft = val, editorDirty = True }, Cmd.none )
+                    case model.resolveBuffer of
+                        Just buf ->
+                            ( { model | resolveBuffer = Just { buf | draft = val } }, Cmd.none )
+
+                        Nothing ->
+                            ( { model | editorDraft = val, editorDirty = True }, Cmd.none )
 
         SaveCurrentBuffer ->
             case model.describeBuffer of
@@ -276,18 +284,47 @@ update msg model =
                     applyDescribeBuffer buf model
 
                 Nothing ->
-                    if model.selectedCommit == Nothing && model.editorDirty then
-                        applyFileEdit model.activeFile model.editorDraft model
+                    case model.resolveBuffer of
+                        Just buf ->
+                            applyResolveBuffer buf model
 
-                    else
-                        ( model, Cmd.none )
+                        Nothing ->
+                            if model.selectedCommit == Nothing && model.editorDirty then
+                                applyFileEdit model.activeFile model.editorDraft model
+
+                            else
+                                ( model, Cmd.none )
 
         CancelDescribeBuffer ->
             cancelDescribeBuffer model
 
+        AcceptResolveSide isLeft ->
+            case model.resolveBuffer of
+                Just buf ->
+                    let
+                        nextDraft =
+                            if isLeft then
+                                buf.leftText
+
+                            else
+                                buf.rightText
+                    in
+                    ( { model | resolveBuffer = Just { buf | draft = nextDraft } }
+                    , focusElement "code-editor-textarea"
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        CancelResolveBuffer ->
+            cancelResolveBuffer model
+
         HandleEscape ->
             if model.describeBuffer /= Nothing then
                 cancelDescribeBuffer model
+
+            else if model.resolveBuffer /= Nothing then
+                cancelResolveBuffer model
 
             else if model.splitTui /= Nothing then
                 cancelSplitTui model
@@ -597,6 +634,7 @@ loadChapter chId model =
                 , editorDraft = readFileText ch.initialFile repo
                 , editorDirty = False
                 , describeBuffer = Nothing
+                , resolveBuffer = Nothing
                 , selectedCommit = Nothing
                 , centerTab = TabTerminal
                 , termEntries = []
@@ -788,6 +826,77 @@ cancelDescribeBuffer model =
     )
 
 
+applyResolveBuffer : ResolveBuffer -> Model -> ( Model, Cmd Msg )
+applyResolveBuffer buf model =
+    let
+        ( nextRepo, res ) =
+            case model.repoState of
+                InJj jj ->
+                    let
+                        ( r, cr ) =
+                            Jj.applyResolve buf.changeId buf.path buf.draft jj
+                    in
+                    ( InJj r, cr )
+
+                InColocated col ->
+                    let
+                        ( r, cr ) =
+                            Colocated.applyResolve buf.changeId buf.path buf.draft col
+                    in
+                    ( InColocated r, cr )
+
+                InGit _ ->
+                    ( model.repoState
+                    , { output = [ [ ansi Red "Not in a jj repository." ] ], isError = True, uiActions = [] }
+                    )
+
+        entry =
+            { prompt = Nothing
+            , command = Nothing
+            , lines = res.output
+            , isError = res.isError
+            }
+
+        m1 =
+            { model
+                | repoState = nextRepo
+                , resolveBuffer =
+                    if res.isError then
+                        model.resolveBuffer
+
+                    else
+                        Nothing
+                , termEntries = model.termEntries ++ [ entry ]
+            }
+
+        focusTarget =
+            if res.isError then
+                Just "code-editor-textarea"
+
+            else
+                Just "terminal-input"
+    in
+    finalizeStateUpdate m1 res.uiActions focusTarget
+
+
+cancelResolveBuffer : Model -> ( Model, Cmd Msg )
+cancelResolveBuffer model =
+    let
+        entry =
+            { prompt = Nothing
+            , command = Nothing
+            , lines = [ [ Engine.Types.dim "Resolve cancelled." ] ]
+            , isError = False
+            }
+    in
+    ( { model
+        | resolveBuffer = Nothing
+        , termEntries = model.termEntries ++ [ entry ]
+      }
+    , Cmd.batch [ scrollToBottom "terminal-output", focusElement "terminal-input" ]
+    )
+
+
 cancelSplitTui : Model -> ( Model, Cmd Msg )
 cancelSplitTui model =
     let
@@ -829,6 +938,7 @@ finalizeStateUpdate model actions defaultFocus =
                         | activeFile = path
                         , selectedCommit = Nothing
                         , describeBuffer = Nothing
+                        , resolveBuffer = Nothing
                         , editorDraft = readFileText path m.repoState
                         , editorDirty = False
                       }
@@ -838,6 +948,7 @@ finalizeStateUpdate model actions defaultFocus =
                 OpenDescribeBuffer info ->
                     ( { m
                         | selectedCommit = Nothing
+                        , resolveBuffer = Nothing
                         , describeBuffer =
                             Just
                                 { changeId = info.changeId
@@ -845,6 +956,26 @@ finalizeStateUpdate model actions defaultFocus =
                                 , filename = "editor-" ++ info.shortId ++ ".jjdescription"
                                 , draft = info.initialText
                                 , mode = info.mode
+                                }
+                      }
+                    , Just "code-editor-textarea"
+                    )
+
+                OpenResolveBuffer info ->
+                    ( { m
+                        | selectedCommit = Nothing
+                        , describeBuffer = Nothing
+                        , resolveBuffer =
+                            Just
+                                { changeId = info.changeId
+                                , shortId = info.shortId
+                                , path = info.path
+                                , filename = "resolve-" ++ info.shortId ++ "/" ++ info.path
+                                , draft = info.initialText
+                                , leftText = info.leftText
+                                , rightText = info.rightText
+                                , leftLabel = info.leftLabel
+                                , rightLabel = info.rightLabel
                                 }
                       }
                     , Just "code-editor-textarea"
@@ -981,7 +1112,7 @@ evaluateChapterProgress model =
                                 Cmd.none
 
                         nextFocusFile =
-                            if nextActive /= prevActive && model.describeBuffer == Nothing && model.splitTui == Nothing then
+                            if nextActive /= prevActive && model.describeBuffer == Nothing && model.resolveBuffer == Nothing && model.splitTui == Nothing then
                                 nextActiveStep
                                     |> Maybe.andThen (\s -> stepTargetFile s model.repoState)
 
@@ -1131,6 +1262,7 @@ view model =
                 , editorDraft = model.editorDraft
                 , editorDirty = model.editorDirty
                 , describeBuffer = model.describeBuffer
+                , resolveBuffer = model.resolveBuffer
                 , selectedCommit = model.selectedCommit
                 , centerTab = model.centerTab
                 , termEntries = model.termEntries

@@ -2,6 +2,7 @@ module View.Types exposing
     ( CenterTab(..)
     , DescribeBuffer
     , Msg(..)
+    , ResolveBuffer
     , SplitTuiState
     , TermEntry
     , Theme(..)
@@ -28,6 +29,19 @@ type alias DescribeBuffer =
     , filename : String
     , draft : String
     , mode : DescribeMode
+    }
+
+
+type alias ResolveBuffer =
+    { changeId : String
+    , shortId : String
+    , path : String
+    , filename : String
+    , draft : String
+    , leftText : String
+    , rightText : String
+    , leftLabel : String
+    , rightLabel : String
     }
 
 
@@ -65,6 +79,8 @@ type Msg
     | EditorContentChanged String
     | SaveCurrentBuffer
     | CancelDescribeBuffer
+    | AcceptResolveSide Bool
+    | CancelResolveBuffer
     | HandleEscape
     | ResolveConflictClean
     | SelectCenterTab CenterTab

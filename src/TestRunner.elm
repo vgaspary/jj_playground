@@ -6,7 +6,7 @@ import Engine.Git as Git exposing (GitHead(..))
 import Engine.Jj as Jj
 import Engine.Merge as Merge
 import Engine.Shell as Shell exposing (RepoState(..))
-import Engine.Types exposing (AnsiColor(..), DescribeMode(..), FileState(..), RepoMode(..), UiAction(..))
+import Engine.Types exposing (AnsiColor(..), DescribeMode(..), FileState(..), RepoMode(..), UiAction(..), fileTreeHasConflicts, hasConflicts)
 import Json.Encode as Encode
 import Lessons.Catalog as Catalog
 import Lessons.ToyRepo as Toy
@@ -93,6 +93,7 @@ allTests =
         ++ colocatedUnitTests
         ++ sequentialProgressTests
         ++ rebaseAndGraphTests
+        ++ resolveAndCh7Tests
         ++ List.concatMap verifyChapterPlaythrough Catalog.allChapters
 
 
@@ -1285,6 +1286,224 @@ rebaseAndGraphTests =
                     assert "Ch7: after jj new main, jj log keeps @ and feat stack contiguous" okOrder detail
     in
     ch5Tests ++ [ ch7Test ]
+
+
+resolveAndCh7Tests : List TestResult
+resolveAndCh7Tests =
+    case Catalog.chapterById "first-class-conflicts" of
+        Nothing ->
+            [ assert "Resolve/Ch7 loaded" False "Chapter 'first-class-conflicts' not found" ]
+
+        Just ch7 ->
+            let
+                initRepo =
+                    ch7.setup ()
+
+                findByDesc needle jj =
+                    Dict.values jj.commits
+                        |> List.filter (\c -> String.contains needle c.description)
+                        |> List.head
+
+                prefixOf needle state =
+                    case state of
+                        InJj jj ->
+                            let
+                                prefixes =
+                                    Jj.shortestPrefixes jj
+                            in
+                            findByDesc needle jj
+                                |> Maybe.map (\c -> String.left (Dict.get c.changeId prefixes |> Maybe.withDefault 1) c.changeId)
+                                |> Maybe.withDefault ""
+
+                        _ ->
+                            ""
+
+                f1Pfx =
+                    prefixOf "feat 1:" initRepo
+
+                -- Before rebase, repo is clean so jj resolve -l errors
+                ( _, cleanListRes ) =
+                    Shell.executeLine "jj resolve -l" initRepo
+
+                okCleanListErrors =
+                    cleanListRes.isError
+
+                -- Step 1: rebase conflicted stack onto main
+                ( afterRebaseMain, _ ) =
+                    Shell.executeLine ("jj rebase -s " ++ f1Pfx ++ " -o main") initRepo
+
+                -- jj resolve -l lists src/config.rs on feat 1
+                ( _, listRes ) =
+                    Shell.executeLine ("jj resolve -l -r " ++ f1Pfx) afterRebaseMain
+
+                listText =
+                    linesToText listRes.output
+
+                okList =
+                    not listRes.isError && String.contains "src/config.rs" listText
+
+                -- Bare jj resolve emits OpenResolveBuffer
+                ( _, openRes ) =
+                    Shell.executeLine ("jj resolve -r " ++ f1Pfx) afterRebaseMain
+
+                okOpenBuffer =
+                    case openRes.uiActions of
+                        [ OpenResolveBuffer info ] ->
+                            info.path == "src/config.rs"
+                                && String.contains "24" info.leftText
+                                && String.contains "36" info.rightText
+
+                        _ ->
+                            False
+
+                -- applyResolve rejects remaining conflict markers
+                ( _, rejectMarkersRes ) =
+                    case afterRebaseMain of
+                        InJj jj ->
+                            case findByDesc "feat 1:" jj of
+                                Just f1 ->
+                                    Jj.applyResolve f1.changeId "src/config.rs" "<<<<<<< conflict\nfoo\n>>>>>>>" jj
+
+                                Nothing ->
+                                    ( jj, { output = [], isError = False, uiActions = [] } )
+
+                        _ ->
+                            ( initRepo |> (\_ -> Toy.mkJjRepo { commits = [], workingCopyId = "", bookmarks = [], remoteBookmarks = [], remoteUpstream = Nothing }), { output = [], isError = False, uiActions = [] } )
+
+                okRejectMarkers =
+                    rejectMarkersRes.isError
+
+                -- applyResolve with clean text clears feat 1 AND auto-rebases feat 2 cleanly
+                okApplyResolvesDesc =
+                    case afterRebaseMain of
+                        InJj jj ->
+                            case findByDesc "feat 1:" jj of
+                                Just f1 ->
+                                    let
+                                        ( nextJj, r ) =
+                                            Jj.applyResolve f1.changeId "src/config.rs" (Toy.replaceLine "width: 20" "width: 32" Toy.configBase) jj
+                                    in
+                                    not r.isError
+                                        && (Dict.values nextJj.commits |> List.all (\c -> not (fileTreeHasConflicts c.files)))
+
+                                Nothing ->
+                                    False
+
+                        _ ->
+                            False
+
+                -- jj resolve --tool :ours / :theirs resolve directly
+                ( afterOurs, oursRes ) =
+                    Shell.executeLine ("jj resolve -r " ++ f1Pfx ++ " --tool :ours") afterRebaseMain
+
+                okOurs =
+                    not oursRes.isError
+                        && (case afterOurs of
+                                InJj jj ->
+                                    findByDesc "feat 1:" jj
+                                        |> Maybe.andThen (\c -> Dict.get "src/config.rs" c.files)
+                                        |> Maybe.map
+                                            (\st ->
+                                                case st of
+                                                    Clean txt ->
+                                                        String.contains "width: 24" txt
+
+                                                    _ ->
+                                                        False
+                                            )
+                                        |> Maybe.withDefault False
+
+                                _ ->
+                                    False
+                           )
+
+                -- Chapter 7 algebraic auto-resolution flow
+                ( afterFetch, _ ) =
+                    Shell.executeLine "jj git fetch" afterRebaseMain
+
+                ( afterRebaseOrigin, rebaseOriginRes ) =
+                    Shell.executeLine ("jj rebase -s " ++ f1Pfx ++ " -o main@origin") afterFetch
+
+                rebaseOriginText =
+                    linesToText rebaseOriginRes.output
+
+                ( okAlgebraic, algebraicDetail ) =
+                    case afterRebaseOrigin of
+                        InJj jj ->
+                            case ( findByDesc "feat 1:" jj, findByDesc "feat 2:" jj ) of
+                                ( Just f1, Just f2 ) ->
+                                    let
+                                        f1Clean =
+                                            not (fileTreeHasConflicts f1.files)
+
+                                        f1Width36 =
+                                            case Dict.get "src/config.rs" f1.files of
+                                                Just (Clean txt) ->
+                                                    String.contains "width: 36" txt
+
+                                                _ ->
+                                                    False
+
+                                        f2ConfigClean =
+                                            case Dict.get "src/config.rs" f2.files of
+                                                Just (Clean txt) ->
+                                                    String.contains "width: 36" txt
+
+                                                _ ->
+                                                    False
+
+                                        f2MainConflict =
+                                            Dict.get "src/main.rs" f2.files
+                                                |> Maybe.map hasConflicts
+                                                |> Maybe.withDefault False
+
+                                        ok =
+                                            f1Clean && f1Width36 && f2ConfigClean && f2MainConflict && String.contains "resolved automatically" rebaseOriginText
+                                    in
+                                    ( ok
+                                    , "f1Clean="
+                                        ++ (if f1Clean then "T" else "F")
+                                        ++ " f1Width36="
+                                        ++ (if f1Width36 then "T" else "F")
+                                        ++ " f2ConfigClean="
+                                        ++ (if f2ConfigClean then "T" else "F")
+                                        ++ " f2MainConflict="
+                                        ++ (if f2MainConflict then "T" else "F")
+                                        ++ " output="
+                                        ++ rebaseOriginText
+                                    )
+
+                                _ ->
+                                    ( False, "Missing feat 1 or feat 2" )
+
+                        _ ->
+                            ( False, "Expected InJj" )
+
+                f2PfxAfterFetch =
+                    prefixOf "feat 2:" afterRebaseOrigin
+
+                ( afterResolveF2, resolveF2Res ) =
+                    Shell.executeLine ("jj resolve -r " ++ f2PfxAfterFetch ++ " --tool :theirs") afterRebaseOrigin
+
+                okResolveF2 =
+                    not resolveF2Res.isError
+                        && (case afterResolveF2 of
+                                InJj jj ->
+                                    Dict.values jj.commits |> List.all (\c -> not (fileTreeHasConflicts c.files))
+
+                                _ ->
+                                    False
+                           )
+            in
+            [ assert "jj resolve -l: errors when revision has no conflicts" okCleanListErrors "Expected error on clean revision"
+            , assert "jj resolve -l: lists conflicted src/config.rs" okList ("Unexpected output: " ++ listText)
+            , assert "jj resolve: bare command emits OpenResolveBuffer with both sides" okOpenBuffer "Did not emit expected OpenResolveBuffer"
+            , assert "jj resolve: applyResolve rejects remaining conflict markers" okRejectMarkers "Expected marker check error"
+            , assert "jj resolve: applyResolve clears commit and auto-rebases descendants" okApplyResolvesDesc "Conflicts remained after applyResolve"
+            , assert "jj resolve --tool :ours picks left side" okOurs "Expected width: 24 after :ours"
+            , assert "Ch7: rebase onto main@origin auto-resolves feat 1 and keeps only feat 2 main.rs conflict" okAlgebraic algebraicDetail
+            , assert "Ch7: jj resolve -r <f2> --tool :theirs clears all conflicts" okResolveF2 "Conflicts remained after resolving feat 2"
+            ]
 
 
 sequentialProgressTests : List TestResult

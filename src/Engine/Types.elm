@@ -107,6 +107,16 @@ type UiAction
     = ClearTerminal
     | FocusEditor String
     | OpenDescribeBuffer { changeId : String, shortId : String, initialText : String, mode : DescribeMode }
+    | OpenResolveBuffer
+        { changeId : String
+        , shortId : String
+        , path : String
+        , initialText : String
+        , leftText : String
+        , rightText : String
+        , leftLabel : String
+        , rightLabel : String
+        }
     | OpenInteractiveRebase (List TodoItem)
     | OpenSplitTui { commitId : String, files : List String, message : Maybe String }
     | RebaseNote String

@@ -399,6 +399,45 @@ mergeFileTrees { base, left, right, leftLabel, rightLabel } =
                             ( Just (Conflict _), Conflict _, Clean rs ) ->
                                 Dict.insert path (Clean rs) acc
 
+                            -- Algebraic conflict cancellation: left changed from bs to ls, right carries conflict rc.
+                            -- Computes (ls - bs) + (rc.right - rc.base) when bs matches one side of rc.
+                            ( Just (Clean bs), Clean ls, Conflict rc ) ->
+                                if bs == rc.left then
+                                    Dict.insert path
+                                        (mergeThreeWay
+                                            { base = rc.base
+                                            , left = ls
+                                            , right = rc.right
+                                            , leftLabel = leftLabel
+                                            , rightLabel = rc.rightLabel
+                                            }
+                                        )
+                                        acc
+
+                                else if bs == rc.right then
+                                    Dict.insert path
+                                        (mergeThreeWay
+                                            { base = rc.base
+                                            , left = ls
+                                            , right = rc.left
+                                            , leftLabel = leftLabel
+                                            , rightLabel = rc.leftLabel
+                                            }
+                                        )
+                                        acc
+
+                                else
+                                    Dict.insert path
+                                        (Conflict
+                                            { base = bs
+                                            , left = ls
+                                            , right = stateToString (Conflict rc)
+                                            , leftLabel = leftLabel
+                                            , rightLabel = rightLabel
+                                            }
+                                        )
+                                        acc
+
                             -- Both sides changed incompatibly (with conflicts involved)
                             ( _, _, _ ) ->
                                 let

@@ -6,6 +6,7 @@ module Engine.Jj exposing
     , UpstreamState
     , applyCommitWithDescription
     , applyDescription
+    , applyResolve
     , applySplit
     , childrenOf
     , commitDiffLines
@@ -35,6 +36,7 @@ import Engine.Types
     exposing
         ( AnsiColor(..)
         , CommandResult
+        , ConflictData
         , DescribeMode(..)
         , FileState(..)
         , FileTree
@@ -813,6 +815,9 @@ runJjCommand args repo =
         "rebase" :: rest ->
             cmdRebase rest repo
 
+        "resolve" :: rest ->
+            cmdResolve rest repo
+
         "absorb" :: _ ->
             cmdAbsorb repo
 
@@ -840,7 +845,7 @@ runJjCommand args repo =
         unknown :: _ ->
             ( repo
             , errorLines
-                ("Unknown jj command '" ++ unknown ++ "'. Try: log, status, diff, show, describe, new, commit, edit, prev, next, restore, duplicate, squash, split, rebase, absorb, abandon, undo, op log, bookmark, git fetch/push.")
+                ("Unknown jj command '" ++ unknown ++ "'. Try: log, status, diff, show, describe, new, commit, edit, prev, next, restore, duplicate, squash, split, rebase, resolve, absorb, abandon, undo, op log, bookmark, git fetch/push.")
             )
 
 
@@ -862,6 +867,7 @@ cmdHelp =
         , plain "  jj squash [--into <rev>]          Move changes from @ into parent or target"
         , plain "  jj split [-r rev] [files] [-m m]  Split commit (:builtin TUI or file args)"
         , plain "  jj rebase -s|-r|-b X -o|-d Y      Rebase subtree (-s), single (-r), or branch (-b)"
+        , plain "  jj resolve [-r rev] [-l] [--tool] Resolve conflicts (:editor, :ours, :theirs)"
         , plain "  jj absorb                         Route each changed file in @ to its owner"
         , plain "  jj abandon [revset]               Remove commit(s) and reparent children"
         , plain "  jj op log [-n N] / jj undo        Inspect operation history or undo last op"
@@ -2832,14 +2838,42 @@ rebaseSubtree srcCommit dstId repo =
         r4 =
             recordOp ("rebase " ++ String.left 4 srcCommit.changeId ++ " onto " ++ String.left 4 dstId) r3
 
+        hadConflicts =
+            Engine.Types.fileTreeHasConflicts srcCommit.files
+
         hasC =
             Engine.Types.fileTreeHasConflicts mergedSrcTree
+
+        descConflicts =
+            if not hasC then
+                Set.remove srcCommit.changeId (descendantsOf srcCommit.changeId r4)
+                    |> Set.toList
+                    |> List.filterMap (\id -> Dict.get id r4.commits)
+                    |> List.filter (\c -> Engine.Types.fileTreeHasConflicts c.files)
+
+            else
+                []
 
         conflictMsg =
             if hasC then
                 [ [ bold BrightRed ("New conflicts appeared in " ++ String.left 4 srcCommit.changeId ++ " (and any descendants)!") ]
                 , [ ansi BrightGreen "Notice: jj SUCCEEDED anyway — the conflict is stored right inside the commit." ]
                 ]
+
+            else if hadConflicts then
+                [ [ ansi BrightGreen ("Existing conflicts in " ++ String.left 4 srcCommit.changeId ++ " resolved automatically!") ] ]
+                    ++ (if List.isEmpty descConflicts then
+                            []
+
+                        else
+                            [ [ ansi Yellow
+                                    ("Note: descendant(s) still have conflicts: "
+                                        ++ String.join ", " (List.map (\c -> String.left 4 c.changeId) descConflicts)
+                                        ++ ". Run 'jj resolve -r <rev>' to resolve."
+                                    )
+                              ]
+                            ]
+                       )
 
             else
                 []
@@ -2971,6 +3005,266 @@ rebaseSingleCommit srcCommit dstId repo =
             ++ stitchNote
         )
     )
+
+
+conflictedFilesIn : JjCommit -> List ( String, ConflictData )
+conflictedFilesIn commit =
+    Dict.toList commit.files
+        |> List.filterMap
+            (\( path, state ) ->
+                case state of
+                    Conflict cd ->
+                        Just ( path, cd )
+
+                    Clean _ ->
+                        Nothing
+            )
+
+
+mkResolveBufferAction : JjRepo -> String -> String -> ConflictData -> UiAction
+mkResolveBufferAction repo changeId path cd =
+    let
+        prefixes =
+            shortestPrefixes repo
+
+        pfxLen =
+            Dict.get changeId prefixes |> Maybe.withDefault 2
+
+        shortId =
+            String.left pfxLen changeId
+    in
+    OpenResolveBuffer
+        { changeId = changeId
+        , shortId = shortId
+        , path = path
+        , initialText = Engine.Types.fileToDisplayText JjMode (Conflict cd)
+        , leftText = cd.left
+        , rightText = cd.right
+        , leftLabel = cd.leftLabel
+        , rightLabel = cd.rightLabel
+        }
+
+
+cmdResolve : List String -> JjRepo -> ( JjRepo, CommandResult )
+cmdResolve args repo =
+    let
+        targetExpr =
+            findFirstFlagValue [ "-r", "--revision" ] args |> Maybe.withDefault "@"
+
+        isList =
+            List.member "-l" args || List.member "--list" args
+
+        maybeTool =
+            findFlagValue "--tool" args
+
+        pathArgs =
+            stripFlagsWithValues [ "-r", "--revision", "--tool" ] args
+                |> List.filter (\a -> a /= "-l" && a /= "--list")
+    in
+    case resolveOne targetExpr repo of
+        Err err ->
+            ( repo, errorLines err )
+
+        Ok cid ->
+            case Dict.get cid repo.commits of
+                Nothing ->
+                    ( repo, errorLines "Commit not found." )
+
+                Just commit ->
+                    let
+                        allConflicts =
+                            conflictedFilesIn commit
+
+                        invalidPaths =
+                            pathArgs
+                                |> List.filter (\p -> not (List.any (\( cp, _ ) -> cp == p) allConflicts))
+
+                        matched =
+                            if List.isEmpty pathArgs then
+                                allConflicts
+
+                            else
+                                allConflicts
+                                    |> List.filter (\( cp, _ ) -> List.member cp pathArgs)
+                    in
+                    if List.isEmpty allConflicts then
+                        ( repo, errorLines "No conflicts found at this revision." )
+
+                    else if not (List.isEmpty invalidPaths) then
+                        ( repo, errorLines ("No conflict found in: " ++ String.join ", " invalidPaths) )
+
+                    else if isList then
+                        let
+                            lines =
+                                matched
+                                    |> List.map (\( p, _ ) -> [ bold Red p, dim "    2-sided conflict" ])
+                        in
+                        ( repo, resultWithLines lines )
+
+                    else if commit.immutable then
+                        ( repo, errorLines "Cannot resolve conflicts in an immutable commit." )
+
+                    else
+                        case maybeTool of
+                            Just ":ours" ->
+                                resolveWithSide True commit matched repo
+
+                            Just ":theirs" ->
+                                resolveWithSide False commit matched repo
+
+                            Nothing ->
+                                openResolveFirst commit matched repo
+
+                            Just ":editor" ->
+                                openResolveFirst commit matched repo
+
+                            Just other ->
+                                ( repo, errorLines ("Unknown merge tool '" ++ other ++ "'. Supported: :editor, :ours, :theirs.") )
+
+
+openResolveFirst : JjCommit -> List ( String, ConflictData ) -> JjRepo -> ( JjRepo, CommandResult )
+openResolveFirst commit matched repo =
+    case matched of
+        [] ->
+            ( repo, errorLines "No conflicts found at this revision." )
+
+        ( path, cd ) :: _ ->
+            ( repo
+            , { output =
+                    [ [ dim ("Opening merge editor for " ++ path ++ " (Accept side 1 / side 2 or edit + Ctrl+S, Esc to cancel)...") ] ]
+              , isError = False
+              , uiActions = [ mkResolveBufferAction repo commit.changeId path cd ]
+              }
+            )
+
+
+resolveWithSide : Bool -> JjCommit -> List ( String, ConflictData ) -> JjRepo -> ( JjRepo, CommandResult )
+resolveWithSide useLeft commit matched repo =
+    let
+        oldTree =
+            commit.files
+
+        resolvedPaths =
+            List.map Tuple.first matched
+
+        newFiles =
+            List.foldl
+                (\( path, cd ) acc ->
+                    Dict.insert path
+                        (Clean
+                            (if useLeft then
+                                cd.left
+
+                             else
+                                cd.right
+                            )
+                        )
+                        acc
+                )
+                commit.files
+                matched
+
+        ( newCid, r1 ) =
+            nextCommitId (commit.changeId ++ ":resolve") repo
+
+        updatedCommit =
+            { commit | files = newFiles, commitId = newCid }
+
+        r2 =
+            { r1 | commits = Dict.insert commit.changeId updatedCommit r1.commits }
+
+        ( r3, rebased ) =
+            rebaseDescendantsOf commit.changeId oldTree r2
+
+        r4 =
+            recordOp ("resolve conflicts in " ++ String.join ", " resolvedPaths) r3
+
+        rebaseLines =
+            if rebased > 0 then
+                [ [ ansi Cyan ("Rebased " ++ String.fromInt rebased ++ " descendant commit(s).") ] ]
+
+            else
+                []
+    in
+    ( r4
+    , resultWithLines
+        ([ [ ansi Green ("Resolved conflicts in: " ++ String.join ", " resolvedPaths) ] ]
+            ++ rebaseLines
+        )
+    )
+
+
+applyResolve : String -> String -> String -> JjRepo -> ( JjRepo, CommandResult )
+applyResolve changeId path resolvedText repo =
+    case Dict.get changeId repo.commits of
+        Nothing ->
+            ( repo, errorLines "Commit not found." )
+
+        Just commit ->
+            if commit.immutable then
+                ( repo, errorLines "Cannot resolve conflicts in an immutable commit." )
+
+            else if Merge.hasConflictMarkers resolvedText then
+                ( repo, errorLines "Conflict markers still remain — edit them out or click Accept side 1 / side 2, then press Ctrl+S." )
+
+            else
+                let
+                    oldTree =
+                        commit.files
+
+                    newFiles =
+                        Dict.insert path (Clean resolvedText) commit.files
+
+                    ( newCid, r1 ) =
+                        nextCommitId (commit.changeId ++ ":resolve:" ++ path) repo
+
+                    updatedCommit =
+                        { commit | files = newFiles, commitId = newCid }
+
+                    r2 =
+                        { r1 | commits = Dict.insert commit.changeId updatedCommit r1.commits }
+
+                    ( r3, rebased ) =
+                        rebaseDescendantsOf commit.changeId oldTree r2
+
+                    r4 =
+                        recordOp ("resolve conflicts in " ++ path) r3
+
+                    remaining =
+                        conflictedFilesIn updatedCommit
+
+                    nextActions =
+                        case remaining of
+                            ( nextPath, nextCd ) :: _ ->
+                                [ mkResolveBufferAction r4 commit.changeId nextPath nextCd ]
+
+                            [] ->
+                                []
+
+                    rebaseLines =
+                        if rebased > 0 then
+                            [ [ ansi Cyan ("Rebased " ++ String.fromInt rebased ++ " descendant commit(s).") ] ]
+
+                        else
+                            []
+
+                    nextLines =
+                        case remaining of
+                            ( nextPath, _ ) :: _ ->
+                                [ [ dim ("Opening next conflicted file: " ++ nextPath ++ "...") ] ]
+
+                            [] ->
+                                []
+                in
+                ( r4
+                , { output =
+                        [ [ ansi Green ("Resolved conflicts in " ++ path) ] ]
+                            ++ rebaseLines
+                            ++ nextLines
+                  , isError = False
+                  , uiActions = nextActions
+                  }
+                )
 
 
 cmdAbsorb : JjRepo -> ( JjRepo, CommandResult )

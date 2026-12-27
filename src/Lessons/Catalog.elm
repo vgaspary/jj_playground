@@ -772,6 +772,9 @@ ch07FirstClassConflicts =
         mainConfig =
             Toy.replaceLine "width: 20" "width: 24" Toy.configBase
 
+        mainV2Banner =
+            Toy.replaceLine "\"SNAKE\"" "\"SNAKE 1.0\"" Toy.mainBase
+
         featConfig =
             Toy.replaceLine "width: 20" "width: 36" Toy.configBase
 
@@ -786,6 +789,9 @@ ch07FirstClassConflicts =
                 m1 =
                     Toy.mkJjCommit { changeSeed = "c7:main", parents = [ c0.changeId ], description = "main: set width 24", files = Dict.insert "src/config.rs" mainConfig Toy.baseFiles, immutable = True, timestamp = 2 }
 
+                m2 =
+                    Toy.mkJjCommit { changeSeed = "c7:main2", parents = [ m1.changeId ], description = "main: revert width 24, brand SNAKE 1.0", files = Dict.insert "src/main.rs" mainV2Banner Toy.baseFiles, immutable = True, timestamp = 5 }
+
                 f1 =
                     Toy.mkJjCommit { changeSeed = "c7:f1", parents = [ c0.changeId ], description = "feat 1: set width 36", files = Dict.insert "src/config.rs" featConfig Toy.baseFiles, immutable = False, timestamp = 3 }
 
@@ -798,7 +804,11 @@ ch07FirstClassConflicts =
                     , workingCopyId = f2.changeId
                     , bookmarks = [ ( "main", m1.changeId ) ]
                     , remoteBookmarks = [ ( "main@origin", m1.changeId ) ]
-                    , remoteUpstream = Nothing
+                    , remoteUpstream =
+                        Just
+                            { newCommits = [ m2 ]
+                            , updatedRemoteBookmarks = Dict.singleton "main@origin" m2.changeId
+                            }
                     }
                 )
     in
@@ -806,8 +816,8 @@ ch07FirstClassConflicts =
     , number = 7
     , act = Act3Superpowers
     , title = "First-Class Conflicts"
-    , subtitle = "Rebases never fail — resolve conflicts on your own schedule."
-    , story = "Both main (width 24) and feat 1 (width 36) edited src/config.rs. Let's rebase the feat stack onto main and see what happens."
+    , subtitle = "Rebases never fail — and conflicts can even vanish on their own."
+    , story = "Both main (width 24) and feat 1 (width 36) edited src/config.rs. Rebase anyway, leave the conflict alone while you keep working, then fetch upstream and watch feat 1's conflict disappear automatically!"
     , gitAside = "In Git, a conflict halts rebase in detached HEAD limbo until you resolve or abort right now."
     , initialFile = "src/config.rs"
     , setup = setup
@@ -815,7 +825,7 @@ ch07FirstClassConflicts =
         [ { id = "c7-rebase"
           , title = "Rebase the conflicted stack"
           , instruction = "Notice jj succeeds immediately! The conflict is simply stored inside feat 1 (and propagated to feat 2)."
-          , exampleCmd = \repo -> "jj rebase -s " ++ jjCommitIdByDesc "feat 1:" repo ++ " -d main"
+          , exampleCmd = \repo -> "jj rebase -s " ++ jjCommitIdByDesc "feat 1:" repo ++ " -o main"
           , check =
                 \ctx ->
                     case ctx.repo of
@@ -849,20 +859,50 @@ ch07FirstClassConflicts =
                         _ ->
                             False
           }
-        , { id = "c7-return"
-          , title = "Return to feat 1"
-          , instruction = "Now jump back to the conflicted commit whenever you're ready."
-          , exampleCmd = \repo -> "jj edit " ++ jjCommitIdByDesc "feat 1:" repo
-          , check = \ctx -> jjWcMatchesDesc "feat 1:" ctx.repo
+        , { id = "c7-fetch"
+          , title = "Fetch upstream updates"
+          , instruction = "A teammate reverted width 24 back to 20 and updated the banner to \"SNAKE 1.0\". Fetch main@origin."
+          , exampleCmd = \_ -> "jj git fetch"
+          , check =
+                \ctx ->
+                    case ctx.repo of
+                        InJj jj ->
+                            jj.remoteUpstream == Nothing
+
+                        _ ->
+                            False
+          }
+        , { id = "c7-rebase-origin"
+          , title = "Rebase onto main@origin"
+          , instruction = "Rebase your conflicted stack onto main@origin. Because upstream reverted width 24, feat 1's src/config.rs conflict cancels out algebraically and vanishes!"
+          , exampleCmd = \repo -> "jj rebase -s " ++ jjCommitIdByDesc "feat 1:" repo ++ " -o main@origin"
+          , check =
+                \ctx ->
+                    case ctx.repo of
+                        InJj jj ->
+                            let
+                                originId =
+                                    Dict.get "main@origin" jj.remoteBookmarks |> Maybe.withDefault ""
+                            in
+                            Dict.values jj.commits
+                                |> List.any
+                                    (\c ->
+                                        String.startsWith "feat 1:" c.description
+                                            && List.member originId c.parents
+                                            && not (fileTreeHasConflicts c.files)
+                                    )
+
+                        _ ->
+                            False
           }
         , { id = "c7-resolve"
-          , title = "Resolve once — feat 2 clears automatically"
-          , instruction = "Edit src/config.rs directly in the editor (Ctrl+S to save) and set clean width 32, or run the command below."
-          , exampleCmd = \_ -> "echo 'pub fn width() -> usize { 32 }' > src/config.rs"
-          , check = \ctx -> jjHasNoConflicts ctx.repo && jjAnyCommitContains "src/config.rs" "32" ctx.repo
+          , title = "Resolve feat 2's remaining conflict"
+          , instruction = "Only feat 2's src/main.rs banner conflict remains. Run bare jj resolve -r <rev> to open the merge editor (Accept side 1 / side 2 + Ctrl+S), or pass --tool :theirs directly."
+          , exampleCmd = \repo -> "jj resolve -r " ++ jjCommitIdByDesc "feat 2:" repo ++ " --tool :theirs"
+          , check = \ctx -> jjHasNoConflicts ctx.repo
           }
         ]
-    , recapNote = "Conflicts are just data inside commits. Resolve once in feat 1 and every descendant clears automatically."
+    , recapNote = "Conflicts are first-class algebraic data. Leave them alone while you work — they can even cancel out automatically on rebase, and jj resolve handles whatever's left."
     }
 
 
@@ -1410,6 +1450,7 @@ rosettaStone =
     , { category = "Rewrite", gitCmd = "git reset HEAD~1 (split)", jjCmd = "jj split [-r rev] [files]", note = "Bare jj split launches :builtin terminal TUI" }
     , { category = "Rewrite", gitCmd = "git rebase --onto new old tip", jjCmd = "jj rebase -r <rev> -d <dst>", note = "Plucks 1 commit, stitches children cleanly" }
     , { category = "Rewrite", gitCmd = "git commit --fixup + rebase -i --autosquash", jjCmd = "jj absorb", note = "Auto-routes every file fix to its owner" }
+    , { category = "Rewrite", gitCmd = "git mergetool (mid-rebase)", jjCmd = "jj resolve [-r rev] [-l] [--tool]", note = "Resolve anytime — or watch conflicts vanish on rebase" }
     , { category = "Safety", gitCmd = "git reflog + reset --hard", jjCmd = "jj undo / jj op restore <op>", note = "Atomic whole-repo operation log" }
     , { category = "Remote", gitCmd = "git fetch", jjCmd = "jj git fetch", note = "Updates remote bookmarks (name@origin)" }
     , { category = "Remote", gitCmd = "git push origin feat", jjCmd = "jj git push -b feat", note = "Or `jj git push -c @-` to auto-name a PR bookmark" }

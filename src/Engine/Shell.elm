@@ -789,7 +789,7 @@ candidatePool state preceding =
             [ "status", "diff", "log", "add", "commit", "switch", "checkout", "branch", "stash", "reset", "rebase", "cherry-pick", "reflog", "fetch", "push" ]
 
         [ "jj" ] ->
-            [ "log", "status", "st", "diff", "show", "describe", "desc", "new", "commit", "ci", "edit", "prev", "next", "restore", "duplicate", "squash", "split", "rebase", "absorb", "abandon", "op", "undo", "bookmark", "git", "help" ]
+            [ "log", "status", "st", "diff", "show", "describe", "desc", "new", "commit", "ci", "edit", "prev", "next", "restore", "duplicate", "squash", "split", "rebase", "resolve", "absorb", "abandon", "op", "undo", "bookmark", "git", "help" ]
 
         [ "jj", "op" ] ->
             [ "log", "restore" ]
@@ -886,6 +886,18 @@ candidatePool state preceding =
 
         [ "jj", "rebase" ] ->
             jjRefs ++ [ "-s", "-r", "-b", "-o", "-d" ]
+
+        [ "jj", "resolve" ] ->
+            files ++ [ "-r", "--revision", "-l", "--list", "--tool" ]
+
+        [ "jj", "resolve", "-r" ] ->
+            jjRefs
+
+        [ "jj", "resolve", "--revision" ] ->
+            jjRefs
+
+        [ "jj", "resolve", "--tool" ] ->
+            [ ":editor", ":ours", ":theirs" ]
 
         _ ->
             files ++ jjRefs ++ gitRefs

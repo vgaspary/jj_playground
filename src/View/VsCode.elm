@@ -17,7 +17,7 @@ import Html.Events as Evt
 import Json.Decode as Decode
 import Set
 import View.Graph as Graph
-import View.Types exposing (CenterTab(..), DescribeBuffer, Msg(..), SplitTuiState, TermEntry)
+import View.Types exposing (CenterTab(..), DescribeBuffer, Msg(..), ResolveBuffer, SplitTuiState, TermEntry)
 
 
 promptForState : RepoState -> String
@@ -44,6 +44,7 @@ viewVsCodeWindow :
     , editorDraft : String
     , editorDirty : Bool
     , describeBuffer : Maybe DescribeBuffer
+    , resolveBuffer : Maybe ResolveBuffer
     , selectedCommit : Maybe String
     , centerTab : CenterTab
     , termEntries : List TermEntry
@@ -132,7 +133,7 @@ viewVsCodeWindow cfg =
             [ Html.aside [ Attr.class "vsc-sidebar" ]
                 [ div [ Attr.class "vsc-sb-head" ] [ text "Explorer" ]
                 , div [ Attr.class "vsc-folder-row" ] [ text "▾ SNAKE" ]
-                , viewExplorerFiles cfg.activeFile (cfg.describeBuffer == Nothing && cfg.selectedCommit == Nothing) modifiedFiles conflictFiles fileList
+                , viewExplorerFiles cfg.activeFile (cfg.describeBuffer == Nothing && cfg.resolveBuffer == Nothing && cfg.selectedCommit == Nothing) modifiedFiles conflictFiles fileList
                 , viewSidebarLog cfg.repoState cfg.selectedCommit
                 ]
             , div
@@ -421,23 +422,25 @@ viewEditorArea :
         , editorDraft : String
         , editorDirty : Bool
         , describeBuffer : Maybe DescribeBuffer
+        , resolveBuffer : Maybe ResolveBuffer
         , selectedCommit : Maybe String
     }
     -> Set.Set String
     -> Set.Set String
     -> Html Msg
 viewEditorArea cfg modifiedFiles conflictFiles =
-    case cfg.describeBuffer of
-        Just buf ->
+    case ( cfg.describeBuffer, cfg.resolveBuffer, cfg.selectedCommit ) of
+        ( Just buf, _, _ ) ->
             viewDescribeBufferEditor buf
 
-        Nothing ->
-            case cfg.selectedCommit of
-                Just cid ->
-                    viewCommitDiffEditor cfg.repoState cid
+        ( Nothing, Just buf, _ ) ->
+            viewResolveBufferEditor buf
 
-                Nothing ->
-                    let
+        ( Nothing, Nothing, Just cid ) ->
+            viewCommitDiffEditor cfg.repoState cid
+
+        ( Nothing, Nothing, Nothing ) ->
+            let
                         isMod =
                             Set.member cfg.activeFile modifiedFiles
 
@@ -536,6 +539,47 @@ viewDescribeBufferEditor buf =
             ]
         , viewEditableCodeBody
             { filename = buf.filename
+            , text = buf.draft
+            , lines = String.lines buf.draft
+            , parentLines = []
+            , isMod = False
+            , cursorStart = True
+            }
+        ]
+
+
+viewResolveBufferEditor : ResolveBuffer -> Html Msg
+viewResolveBufferEditor buf =
+    div [ Attr.class "vsc-editor-area" ]
+        [ div [ Attr.class "vsc-tab-bar" ]
+            [ div [ Attr.class "vsc-tab active" ]
+                [ span [ Attr.class "mono" ] [ text buf.filename ]
+                , span [ Attr.class "vsc-tab-tmp-badge mono" ] [ text "RESOLVE" ]
+                , button
+                    [ Attr.class "vsc-tab-close"
+                    , Attr.title "Cancel (Esc)"
+                    , Evt.onClick CancelResolveBuffer
+                    ]
+                    [ text "×" ]
+                ]
+            , div [ Attr.class "vsc-tab-actions" ]
+                [ button
+                    [ Attr.class "vsc-mini-btn"
+                    , Attr.title ("Accept side 1 (" ++ buf.leftLabel ++ ")")
+                    , Evt.onClick (AcceptResolveSide True)
+                    ]
+                    [ text "Accept side 1" ]
+                , button
+                    [ Attr.class "vsc-mini-btn"
+                    , Attr.title ("Accept side 2 (" ++ buf.rightLabel ++ ")")
+                    , Evt.onClick (AcceptResolveSide False)
+                    ]
+                    [ text "Accept side 2" ]
+                , span [ Attr.class "vsc-tab-hint mono" ] [ text "Ctrl+S to apply · Esc to cancel" ]
+                ]
+            ]
+        , viewEditableCodeBody
+            { filename = buf.path
             , text = buf.draft
             , lines = String.lines buf.draft
             , parentLines = []
